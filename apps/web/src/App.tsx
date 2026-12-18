@@ -1,5 +1,7 @@
 import { Link, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
+import { AnalysisPage } from './features/analysis/AnalysisPage';
+import { HistoryPage } from './features/analysis/HistoryPage';
 import { PlayPage } from './features/play/PlayPage';
 
 function NotFoundPage() {
@@ -21,6 +23,8 @@ export function App() {
       <Route element={<AppShell />}>
         <Route index element={<PlayPage />} />
         <Route path="/play/:gameId" element={<PlayPage />} />
+        <Route path="/analysis" element={<HistoryPage />} />
+        <Route path="/analysis/:gameId" element={<AnalysisPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

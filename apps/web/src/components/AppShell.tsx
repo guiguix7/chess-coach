@@ -16,7 +16,7 @@ export function AppShell() {
               Chess<span className="text-amber-400">Coach</span>
             </span>
           </Link>
-          <nav aria-label="Navegação principal">
+          <nav aria-label="Navegação principal" className="flex items-center gap-1">
             <NavLink
               to="/"
               end
@@ -27,6 +27,16 @@ export function AppShell() {
               }
             >
               Jogar
+            </NavLink>
+            <NavLink
+              to="/analysis"
+              className={({ isActive }) =>
+                `rounded-lg px-3 py-1.5 text-sm font-semibold transition ${
+                  isActive ? 'bg-amber-500/15 text-amber-300' : 'text-sage-300 hover:text-sand-100'
+                }`
+              }
+            >
+              Histórico
             </NavLink>
           </nav>
         </div>
