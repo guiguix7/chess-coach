@@ -1,0 +1,338 @@
+export type PlayerColor = 'w' | 'b';
+export type PgnResult = '1-0' | '0-1' | '1/2-1/2' | '*';
+export type MoveSide = 'player' | 'engine' | 'imported';
+
+export interface EngineLevel {
+  elo: number;
+  label: string;
+  description: string;
+  skill: number | null;
+  movetimeMs: number;
+  calibrated: boolean;
+}
+
+export interface EngineStatus {
+  available: boolean;
+  running: boolean;
+  path: string | null;
+  version: string;
+  levels: EngineLevel[];
+}
+
+export interface Game {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  mode: 'vs-engine' | 'imported';
+  player_color: PlayerColor;
+  engine_level: number | null;
+  white_name: string;
+  black_name: string;
+  result: PgnResult | null;
+  result_reason: string | null;
+  pgn: string;
+  final_fen: string;
+  move_count: number;
+  clock_initial_ms: number | null;
+  clock_increment_ms: number | null;
+}
+
+export interface Move {
+  id: number;
+  game_id: string;
+  ply: number;
+  san: string;
+  uci: string;
+  by_side: MoveSide;
+  fen_before: string;
+  fen_after: string;
+  time_spent_ms: number | null;
+  created_at: string;
+}
+
+export interface GameStatus {
+  over: boolean;
+  result: PgnResult | null;
+  reason: string | null;
+  check: boolean;
+  turn: PlayerColor;
+  canClaimDraw: boolean;
+  claimReasons: string[];
+}
+
+export interface GameDetail {
+  game: Game;
+  moves: Move[];
+  status: GameStatus;
+}
+
+export interface MoveResponse {
+  game: Game;
+  move: Move;
+  status: GameStatus;
+}
+
+export interface ImportedGame {
+  game: Game;
+  moves: Move[];
+}
+
+export interface EngineMoveResponse {
+  bestMove: string;
+  elapsedMs: number;
+  level: number;
+}
+
+export interface Health {
+  ok: boolean;
+  time: string;
+  engine: EngineStatus;
+}
+
+export interface PositionEval {
+  cp?: number;
+  mate?: number;
+  terminal?: 'white-mate' | 'black-mate' | 'draw';
+}
+
+export type MoveClass =
+  | 'best'
+  | 'excellent'
+  | 'very-good'
+  | 'good'
+  | 'acceptable'
+  | 'inaccuracy'
+  | 'mistake'
+  | 'blunder'
+  | 'decisive-blunder';
+
+export type AnalysisStatus = 'queued' | 'running' | 'done' | 'error' | 'cancelled';
+
+export interface AnalysisParams {
+  depth: number;
+  movetimeMs: number;
+  multipv: number;
+}
+
+export interface AnalysisMeta {
+  id: string;
+  gameId: string;
+  status: AnalysisStatus;
+  params: AnalysisParams;
+  progress: number;
+  total: number;
+  error: string | null;
+  createdAt: string;
+  updatedAt: string;
+  cached?: boolean;
+}
+
+export interface PvMoveInfo {
+  uci: string;
+  san: string;
+  pvUci: string[];
+  pvSan: string[];
+}
+
+export interface BestMoveInfo extends PvMoveInfo {
+  evalWhite: PositionEval;
+}
+
+export interface MoveAnalysis {
+  ply: number;
+  moveNumber: number;
+  side: PlayerColor;
+  san: string;
+  uci: string;
+  fenBefore: string;
+  fenAfter: string;
+  evalBefore: PositionEval;
+  evalAfter: PositionEval;
+  bestMove: BestMoveInfo;
+  alternatives: BestMoveInfo[];
+  classification: MoveClass;
+  centipawnLoss: number;
+  accuracy: number;
+  phase: 'opening' | 'middlegame' | 'endgame';
+  tags: {
+    capture: boolean;
+    check: boolean;
+    castling: boolean;
+    promotion: boolean;
+    checkmate: boolean;
+  };
+  timeSpentMs: number | null;
+}
+
+export interface SideSummary {
+  side: PlayerColor;
+  moves: number;
+  accuracy: number;
+  averageCpLoss: number;
+  bestMoves: number;
+  counts: Record<MoveClass, number>;
+}
+
+export interface CriticalMoment {
+  ply: number;
+  moveNumber: number;
+  side: PlayerColor;
+  san: string;
+  classification: MoveClass;
+  centipawnLoss: number;
+  accuracy: number;
+  bestSan: string;
+  bestUci: string;
+  phase: MoveAnalysis['phase'];
+  evalBefore: PositionEval;
+  evalAfter: PositionEval;
+}
+
+export interface AnalysisReport {
+  version: number;
+  gameId: string;
+  source: 'stockfish-uci';
+  engine: string;
+  params: AnalysisParams;
+  generatedAt: string;
+  evaluations: { ply: number; fen: string; evalWhite: PositionEval }[];
+  moves: MoveAnalysis[];
+  summary: {
+    totalMoves: number;
+    white: SideSummary;
+    black: SideSummary;
+    criticalMoments: CriticalMoment[];
+  };
+}
+
+export interface AnalysisDetail extends AnalysisMeta {
+  result: AnalysisReport | null;
+}
+
+export type CoachConfidence = 'alta' | 'media' | 'baixa';
+
+export interface CoachExplanation {
+  resumoPosicao: string;
+  classificacao: MoveClass;
+  explicacaoLance: string;
+  melhorAlternativa: { lance: string; justificativa: string };
+  consequencias: string;
+  conceito: string;
+  erroRaciocinio: string;
+  perguntaPedagogica: string;
+  sugestaoExercicio: string;
+  confianca: CoachConfidence;
+}
+
+export interface ExplainResult {
+  analysisId: string;
+  ply: number;
+  model: string;
+  cached: boolean;
+  explanation: CoachExplanation;
+  generatedAt: string;
+}
+
+export interface OllamaModelInfo {
+  name: string;
+  sizeBytes: number;
+  family: string | null;
+  parameterSize: string | null;
+  quantization: string | null;
+}
+
+export interface OllamaStatus {
+  available: boolean;
+  url: string;
+  configuredModel: string | null;
+  selectedModel: string | null;
+  models: OllamaModelInfo[];
+  error: string | null;
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      ...init,
+      headers: {
+        ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+        ...init?.headers,
+      },
+    });
+  } catch (error) {
+    if (init?.signal?.aborted || (error instanceof Error && error.name === 'AbortError')) {
+      throw new ApiError(408, 'Solicitação cancelada.');
+    }
+    throw new ApiError(0, 'Não foi possível conectar ao servidor local. Verifique se ele está em execução.');
+  }
+
+  if (!response.ok) {
+    let message = `Falha na requisição (HTTP ${response.status}).`;
+    try {
+      const data: unknown = await response.json();
+      if (data && typeof data === 'object' && 'error' in data && typeof data.error === 'string') {
+        message = data.error;
+      }
+    } catch {
+      // Corpo de erro não-JSON: mantém a mensagem padrão.
+    }
+    throw new ApiError(response.status, message);
+  }
+
+  const contentType = response.headers.get('content-type') ?? '';
+  if (response.status === 204) return undefined as T;
+  if (!contentType.includes('application/json')) return (await response.text()) as T;
+  return (await response.json()) as T;
+}
+
+const json = (body: unknown): RequestInit => ({ body: JSON.stringify(body) });
+
+export const api = {
+  health: () => request<Health>('/api/health'),
+  createGame: (input: { playerColor: PlayerColor; engineLevel: number }) =>
+    request<Game>('/api/games', { method: 'POST', ...json(input) }),
+  getGame: (id: string) => request<GameDetail>(`/api/games/${encodeURIComponent(id)}`),
+  listGames: (limit?: number) =>
+    request<Game[]>(`/api/games${limit ? `?limit=${limit}` : ''}`),
+  move: (id: string, body: { san: string; by: 'player' | 'engine'; timeSpentMs?: number | null }) =>
+    request<MoveResponse>(`/api/games/${encodeURIComponent(id)}/moves`, { method: 'POST', ...json(body) }),
+  setResult: (id: string, body: { result: PgnResult; reason: string }) =>
+    request<Game>(`/api/games/${encodeURIComponent(id)}/result`, { method: 'PATCH', ...json(body) }),
+  undo: (id: string, plies: number) =>
+    request<GameDetail>(`/api/games/${encodeURIComponent(id)}/undo`, { method: 'POST', ...json({ plies }) }),
+  engineMove: (fen: string, level: number) =>
+    request<EngineMoveResponse>('/api/engine/move', { method: 'POST', ...json({ fen, level }) }),
+  importPgn: (pgn: string, playerColor?: PlayerColor) =>
+    request<ImportedGame>('/api/import/pgn', { method: 'POST', ...json({ pgn, playerColor }) }),
+  exportPgn: (id: string) => request<string>(`/api/games/${encodeURIComponent(id)}/pgn`),
+  deleteGame: (id: string) => request<void>(`/api/games/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  analyzeGame: (id: string, body: Partial<AnalysisParams> & { force?: boolean }) =>
+    request<AnalysisMeta>(`/api/games/${encodeURIComponent(id)}/analysis`, { method: 'POST', ...json(body) }),
+  getAnalysis: (id: string) => request<AnalysisDetail>(`/api/analyses/${encodeURIComponent(id)}`),
+  cancelAnalysis: (id: string) =>
+    request<AnalysisMeta>(`/api/analyses/${encodeURIComponent(id)}/cancel`, { method: 'POST', ...json({}) }),
+  listGameAnalyses: (gameId: string) =>
+    request<AnalysisMeta[]>(`/api/games/${encodeURIComponent(gameId)}/analyses`),
+  coachStatus: () => request<OllamaStatus>('/api/coach/status'),
+  explainMove: (analysisId: string, ply: number, options: { force?: boolean; signal?: AbortSignal } = {}) =>
+    request<ExplainResult>(`/api/analyses/${encodeURIComponent(analysisId)}/explain`, {
+      method: 'POST',
+      ...json({ ply, ...(options.force ? { force: true } : {}) }),
+      ...(options.signal ? { signal: options.signal } : {}),
+    }),
+  getExplanation: (analysisId: string, ply: number) =>
+    request<ExplainResult>(
+      `/api/analyses/${encodeURIComponent(analysisId)}/explain/${ply}`,
+    ),
+};

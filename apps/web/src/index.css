@@ -1,0 +1,196 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink-950: #0a0d0b;
+  --color-ink-900: #101411;
+  --color-ink-850: #141915;
+  --color-ink-800: #181e19;
+  --color-ink-700: #232b25;
+  --color-ink-600: #303a32;
+  --color-sand-50: #f4efe4;
+  --color-sand-100: #ebe4d5;
+  --color-sand-200: #ded4c0;
+  --color-sand-300: #c7b99d;
+  --color-sand-400: #a99a7d;
+  --color-sage-200: #c2cbbf;
+  --color-sage-300: #a3aea1;
+  --color-sage-400: #87948a;
+  --color-sage-500: #6d7a70;
+  --color-amber-300: #f0cf98;
+  --color-amber-400: #e5b973;
+  --color-amber-500: #d6a456;
+  --color-amber-600: #b9863f;
+  --color-rust-400: #d98a78;
+  --color-rust-500: #c96f5f;
+  --color-moss-400: #8fb79a;
+  --color-moss-500: #6f9a7c;
+
+  --font-display: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+
+  --radius-card: 1.25rem;
+  --shadow-lift: 0 24px 60px -30px rgb(0 0 0 / 0.8);
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background:
+      radial-gradient(1200px 600px at 75% -10%, rgb(214 164 86 / 0.08), transparent 60%),
+      radial-gradient(900px 500px at 0% 100%, rgb(111 154 124 / 0.05), transparent 55%),
+      var(--color-ink-950);
+    color: var(--color-sand-50);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background: rgb(214 164 86 / 0.35);
+    color: var(--color-sand-50);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-amber-500);
+    outline-offset: 2px;
+  }
+
+  button {
+    font: inherit;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-ink-600) transparent;
+  }
+}
+
+@layer components {
+  .card {
+    border: 1px solid var(--color-ink-700);
+    border-radius: var(--radius-card);
+    background: linear-gradient(180deg, rgb(24 30 25 / 0.9), rgb(16 20 17 / 0.9));
+    box-shadow: var(--shadow-lift);
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 0.75rem;
+    border: 1px solid transparent;
+    padding: 0.625rem 1rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    transition:
+      background-color 160ms ease,
+      border-color 160ms ease,
+      color 160ms ease,
+      transform 160ms ease;
+    cursor: pointer;
+  }
+
+  .btn:active {
+    transform: translateY(1px);
+  }
+
+  .btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+
+  .btn-primary {
+    background: var(--color-amber-500);
+    color: #1a1408;
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background: var(--color-amber-400);
+  }
+
+  .btn-ghost {
+    border-color: var(--color-ink-600);
+    background: transparent;
+    color: var(--color-sand-100);
+  }
+
+  .btn-ghost:hover:not(:disabled) {
+    border-color: var(--color-sand-400);
+    background: rgb(244 239 228 / 0.04);
+  }
+
+  .btn-danger {
+    border-color: rgb(201 111 95 / 0.4);
+    background: rgb(201 111 95 / 0.12);
+    color: var(--color-rust-400);
+  }
+
+  .btn-danger:hover:not(:disabled) {
+    background: rgb(201 111 95 / 0.2);
+  }
+
+  .field {
+    width: 100%;
+    border-radius: 0.75rem;
+    border: 1px solid var(--color-ink-600);
+    background: var(--color-ink-900);
+    padding: 0.625rem 0.75rem;
+    color: var(--color-sand-50);
+    font-size: 0.875rem;
+  }
+
+  .field:focus {
+    border-color: var(--color-amber-500);
+    outline: none;
+  }
+
+  .eyebrow {
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--color-amber-500);
+  }
+
+  .display {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+    line-height: 1.05;
+  }
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-rise {
+  animation: rise-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes pulse-soft {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.animate-pulse-soft {
+  animation: pulse-soft 1.6s ease-in-out infinite;
+}

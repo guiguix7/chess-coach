@@ -1,0 +1,22 @@
+{
+  "name": "chesscoach",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ChessCoach — plataforma local de xadrez com treinador Stockfish + Ollama.",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,web -c blue,green \"npm run dev -w @chesscoach/server\" \"npm run dev -w @chesscoach/web\"",
+    "build": "npm run build -w @chesscoach/server && npm run build -w @chesscoach/web",
+    "start": "npm run start -w @chesscoach/server",
+    "test": "npm run test -w @chesscoach/server",
+    "typecheck": "npm run typecheck -w @chesscoach/server && npm run typecheck -w @chesscoach/web"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

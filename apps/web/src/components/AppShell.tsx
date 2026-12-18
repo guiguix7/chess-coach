@@ -1,0 +1,46 @@
+import { Link, NavLink, Outlet } from 'react-router-dom';
+
+export function AppShell() {
+  return (
+    <div className="flex min-h-screen flex-col">
+      <header className="sticky top-0 z-30 border-b border-ink-800/80 bg-ink-950/75 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5">
+          <Link to="/" className="group flex items-center gap-3">
+            <span
+              className="grid h-9 w-9 place-items-center rounded-xl border border-amber-500/40 bg-amber-500/10 font-display text-xl text-amber-400 transition group-hover:bg-amber-500/20"
+              aria-hidden="true"
+            >
+              ♞
+            </span>
+            <span className="font-display text-xl tracking-tight text-sand-50">
+              Chess<span className="text-amber-400">Coach</span>
+            </span>
+          </Link>
+          <nav aria-label="Navegação principal">
+            <NavLink
+              to="/"
+              end
+              className={({ isActive }) =>
+                `rounded-lg px-3 py-1.5 text-sm font-semibold transition ${
+                  isActive ? 'bg-amber-500/15 text-amber-300' : 'text-sage-300 hover:text-sand-100'
+                }`
+              }
+            >
+              Jogar
+            </NavLink>
+          </nav>
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-6xl flex-1 px-5 py-8 sm:py-10">
+        <Outlet />
+      </main>
+
+      <footer className="border-t border-ink-800/80 py-4">
+        <p className="mx-auto max-w-6xl px-5 text-xs text-sage-500">
+          Processamento local · Stockfish · seus dados ficam neste computador
+        </p>
+      </footer>
+    </div>
+  );
+}
