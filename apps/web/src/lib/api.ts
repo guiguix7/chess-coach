@@ -448,6 +448,214 @@ export interface StatsOverview {
   }[];
 }
 
+export type ConfidenceLevel = 'alta' | 'media' | 'baixa';
+export type PlanActivityStatus = 'todo' | 'done' | 'skipped';
+
+export interface RatingPoint {
+  gameId: string;
+  playedAt: string;
+  rating: number;
+  rd: number;
+  delta: number;
+  interval: { low: number; high: number };
+  resultForPlayer: 'win' | 'draw' | 'loss';
+  opponentLabel: string;
+  opponentRating: number;
+  opponentCalibrated: boolean;
+}
+
+export interface InternalRating {
+  scale: string;
+  disclaimer: string;
+  current: {
+    rating: number;
+    rd: number;
+    interval: { low: number; high: number };
+    games: number;
+    confidence: ConfidenceLevel;
+    provisional: boolean;
+  } | null;
+  history: RatingPoint[];
+}
+
+export interface TrainingRating {
+  scale: string;
+  disclaimer: string;
+  current: {
+    rating: number;
+    rd: number;
+    interval: { low: number; high: number };
+    attempts: number;
+    confidence: ConfidenceLevel;
+    provisional: boolean;
+  } | null;
+  history: { at: string; rating: number; rd: number; delta: number; correct: boolean; category: TrainingCategory; difficulty: number }[];
+}
+
+export type RadarDimension = 'tatica' | 'calculo' | 'abertura' | 'meioJogo' | 'final' | 'defesa' | 'ataque' | 'conversao' | 'gestaoTempo';
+
+export interface RadarEntry {
+  dimension: RadarDimension;
+  label: string;
+  period: { from: string; to: string };
+  value: number | null;
+  previous: number | null;
+  delta: number | null;
+  observations: number;
+  games: number;
+  confidence: ConfidenceLevel;
+  weakness: string;
+  method: string;
+}
+
+export interface StyleTrait {
+  id: string;
+  label: string;
+  value: number | null;
+  unit: 'percent' | 'accuracy';
+  observations: number;
+  confidence: ConfidenceLevel;
+  interpretation: string;
+  evidence: string;
+}
+
+export interface PeriodErrorPhase {
+  phase: 'opening' | 'middlegame' | 'endgame';
+  moves: number;
+  accuracy: number | null;
+  inaccuracy: number;
+  mistake: number;
+  blunder: number;
+  decisiveBlunder: number;
+}
+
+export interface Achievement {
+  id: string;
+  title: string;
+  description: string;
+  progress: number;
+  target: number;
+  unlocked: boolean;
+}
+
+export interface HealthyGoal {
+  id: string;
+  title: string;
+  description: string;
+  progress: number;
+  target: number;
+  done: boolean;
+}
+
+export interface StatsInsights {
+  generatedAt: string;
+  period: { from: string; to: string; days: number; label: string };
+  rating: InternalRating;
+  trainingRating: TrainingRating;
+  radar: RadarEntry[];
+  style: { disclaimer: string; traits: StyleTrait[] };
+  trends: {
+    ratingHistory: RatingPoint[];
+    accuracyByGame: { gameId: string; title: string; playedAt: string; resultForPlayer: 'win' | 'draw' | 'loss'; accuracy: number; color: PlayerColor }[];
+    errorsByPhase: PeriodErrorPhase[];
+    trainingByWeek: { weekStart: string; attempts: number; correct: number; accuracy: number; timeMs: number }[];
+    trainingByCategory: { category: TrainingCategory; label: string; attempts: number; correct: number; accuracy: number; timeMs: number }[];
+  };
+  sample: { games: number; analyzedGames: number; playerMoves: number; puzzleAttempts: number };
+  achievements: {
+    disclaimer: string;
+    unlocked: number;
+    total: number;
+    items: Achievement[];
+  };
+  healthyGoals: {
+    disclaimer: string;
+    weekStart: string;
+    weekEnd: string;
+    items: HealthyGoal[];
+  };
+}
+
+export interface PlanActivity {
+  id: string;
+  dayIndex: number;
+  dayLabel: string;
+  date: string;
+  kind: 'puzzles' | 'lesson' | 'review' | 'game';
+  title: string;
+  description: string;
+  category: TrainingCategory | null;
+  durationMin: number;
+  reason: string;
+  status: PlanActivityStatus;
+}
+
+export interface WeeklyPlan {
+  id: string;
+  weekStart: string;
+  weekEnd: string;
+  generatedAt: string;
+  basis: {
+    gamesAnalyzed: number;
+    weakestSkills: { dimension: RadarDimension; label: string; value: number | null; observations: number }[];
+    worstPhase: string | null;
+    trainingCategoryNote: string | null;
+  };
+  activities: PlanActivity[];
+}
+
+export interface AdaptiveTraining {
+  generatedAt: string;
+  category: TrainingCategory;
+  reason: string;
+  evidence: {
+    weakestSkills: { dimension: RadarDimension; label: string; value: number | null; observations: number }[];
+    categoryAccuracy: { category: TrainingCategory; label: string; attempts: number; accuracy: number }[];
+  };
+  filter: { category: TrainingCategory; due: boolean; limit: number };
+  puzzles: TrainingPuzzle[];
+}
+
+export interface ReportMoveRef {
+  ply: number;
+  moveNumber: number;
+  san: string;
+  classification: MoveClass;
+  centipawnLoss: number;
+  accuracy: number;
+  bestSan: string;
+}
+
+export interface GameReport {
+  id: string;
+  gameId: string;
+  analysisId: string;
+  generatedAt: string;
+  source: 'stockfish-deterministic' | 'stockfish+ollama';
+  aiStatus: 'generated' | 'unavailable';
+  model: string | null;
+  aiError: string | null;
+  facts: {
+    result: string | null;
+    resultForPlayer: 'win' | 'draw' | 'loss' | null;
+    playerColor: PlayerColor;
+    playerMoves: number;
+    accuracy: number;
+    averageCpLoss: number;
+    bestMoves: number;
+    mainError: ReportMoveRef | null;
+    mainStrength: ReportMoveRef | null;
+    costliestError: ReportMoveRef | null;
+    missedOpportunity: ReportMoveRef | null;
+    phaseErrors: PeriodErrorPhase[];
+    mainWeakness: string;
+    mainWeaknessPhase: 'opening' | 'middlegame' | 'endgame' | null;
+  };
+  narrative: { summary: string; diagnosis: string; pedagogy: string; actionPlan: string };
+  pedagogy: { shouldHaveThought: string; concept: string; patternRecognition: string; skillToDevelop: string };
+  actionPlan: { recommendedContent: string; suggestedExercises: string; trainingPriority: string; nextGamesGoal: string };
+}
+
 export class ApiError extends Error {
   readonly status: number;
 
@@ -573,4 +781,28 @@ export const api = {
       ...(signal ? { signal } : {}),
     }),
   statsOverview: () => request<StatsOverview>('/api/stats/overview'),
+  statsInsights: (params: { from?: string; to?: string } = {}) => {
+    const query = new URLSearchParams();
+    if (params.from) query.set('from', params.from);
+    if (params.to) query.set('to', params.to);
+    const suffix = query.toString();
+    return request<StatsInsights>(`/api/stats/insights${suffix ? `?${suffix}` : ''}`);
+  },
+  statsPlan: () => request<WeeklyPlan>('/api/stats/plan'),
+  regenerateStatsPlan: () =>
+    request<WeeklyPlan>('/api/stats/plan/regenerate', { method: 'POST', ...json({}) }),
+  updatePlanActivity: (activityId: string, status: PlanActivityStatus) =>
+    request<WeeklyPlan>(`/api/stats/plan/activities/${encodeURIComponent(activityId)}`, {
+      method: 'PATCH',
+      ...json({ status }),
+    }),
+  adaptiveTraining: () => request<AdaptiveTraining>('/api/training/adaptive'),
+  generateReport: (analysisId: string, force = false, signal?: AbortSignal) =>
+    request<GameReport>(`/api/analyses/${encodeURIComponent(analysisId)}/report`, {
+      method: 'POST',
+      ...json(force ? { force: true } : {}),
+      ...(signal ? { signal } : {}),
+    }),
+  getReport: (analysisId: string) =>
+    request<GameReport>(`/api/analyses/${encodeURIComponent(analysisId)}/report`),
 };

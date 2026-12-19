@@ -191,3 +191,38 @@ Registro de decisões técnicas. Cada decisão tem contexto, escolha e consequê
 **Contexto:** o usuário pediu para iniciar a Fase 5 (estatísticas).
 **Decisão:** `GET /api/stats/overview` (`services/stats.ts`) e tela `/stats` com: partidas e resultados por cor e nível do adversário (aproveitamento = (V + 0,5E) ÷ finalizadas), análise pela última análise concluída de cada partida (precisão, perda, erros e por fase), treino (tentativas, acerto, tempo médio, dias ativos, sequência em UTC, por tema), atividade em 8 janelas móveis de 7 dias e linha do tempo das últimas 12 partidas finalizadas. Sem dados, campos são `0`/`null`/`[]` e a tela mostra estado vazio. Documentado em `docs/STATS.md`.
 **Consequência:** rating próprio, rating de treino, gráficos com filtro de período, radar de habilidades, relatório pós-partida, plano semanal, conquistas e diagnóstico de estilo continuam pendentes na Fase 5.
+
+## D-028 — Ratings internos com Glicko-2 (jogos e treino separados)
+
+**Data:** 2026-12-19
+**Contexto:** fechar a Fase 5 sem inventar Elo oficial a partir de poucos jogos contra bots de calibração parcial.
+**Decisão:** `analytics/glicko2.ts` implementa Glicko-2; escala `glicko2-internal` e aviso explícito de "não oficial". Rating de jogos: estado inicial 1200/RD 350/vol 0.06, oponente = `engine_level` (ou 1200), RD 80 para níveis calibrados e 350 para não calibrados. Rating de treino separado: cada `puzzle_attempts` tem alvo `800 + 300 × (dificuldade − 1)` e RD 100. Ambos expõem `rd`, intervalo, amostra, confiança (alta ≥ 20, média ≥ 8, baixa abaixo) e `provisional` (RD > 100); `current` processa eventos só até `to` e `history` mostra apenas `[from, to]`.
+**Consequência:** ratings são provisórios com amostra pequena e herdam a separação imperfeita dos bots 1500–2800; não são comparáveis a Elo oficial. Testes unitários e de fluxo real em `test/insights.test.ts`.
+
+## D-029 — Radar de 9 dimensões, estilo e tendências com janela anterior
+
+**Data:** 2026-12-19
+**Contexto:** transformar análises e treino já existentes em pontos fortes/fracos sem misturar fontes.
+**Decisão:** `getInsights` calcula 9 dimensões (tática, cálculo, abertura, estratégia/meio-jogo, finais, defesa, ataque, conversão, gestão de tempo) sobre a precisão dos lances do jogador (`evalBeforeMover` em cp para defesa/ataque/conversão; PV ≥ 4 para cálculo; validade da análise para fases) e compara com a janela anterior de igual duração. Tática usa taxa de acerto de exercícios nas duas janelas se houver qualquer tentativa no período ou na anterior; janela sem tentativas fica `null` com amostra insuficiente, evitando comparar puzzles com lances táticos. Gestão de tempo é proporção de lances com `time_spent_ms` entre 0,5 e 60 s (proxy). Estilo são 6 traços observados, com disclaimer de que não é personalidade. Tendências: histórico de rating, precisão por partida, erros por fase, treino por semana UTC e por categoria.
+**Consequência:** partidas sem análise não alimentam radar/erros; gestão de tempo fica vazia até existir tempo por lance nos jogos (Fase 6). A UI `/stats` renderiza gráficos SVG com tooltip, filtros de 7/30/90/180/365 dias, todo o histórico e personalizado.
+
+## D-030 — Relatório pós-partida determinístico + narrativa Ollama validada
+
+**Data:** 2026-12-19
+**Contexto:** o manual pede resumo, lição principal e exercício recomendado após cada partida; o Ollama local é lento e pode falhar ou alucinar.
+**Decisão:** `services/reports.ts` sempre gera fatos, pedagogia e plano de ação determinísticos da análise Stockfish e persiste em `game_reports` (único por `analysis_id`). Se o Ollama estiver disponível, tenta narrativa JSON com 4 campos (`resumoGeral`, `diagnosticoPrincipal`, `explicacaoPedagogica`, `planoAcao`, 20–700 caracteres), sem dígitos fora de SAN e citando apenas SAN verificados; até 2 tentativas com correção. Sucesso salva `stockfish+ollama`/`aiStatus:'generated'` e vira cache estável; falha salva `stockfish-deterministic`/`unavailable` com `aiError`, e um POST sem `force` pode tentar o modelo de novo. `force` ignora o cache. `ReportPanel` integra geração, cancelamento da espera, retry e regeneração.
+**Consequência:** o relatório é sempre útil mesmo offline; o formato são 4 blocos estruturados (não literalmente 3 frases). Com `gemma3:4b`, a geração pode levar até ~2 × 240 s antes do fallback; a validação barra SAN/números não verificados, não toda afirmação semântica. Coberto por `test/insights.test.ts` (fallback) e `test/report.test.ts` (sucesso, cache, force, rejeição e retry com Ollama simulado).
+
+## D-031 — Plano de estudo semanal persistido por semana UTC
+
+**Data:** 2026-12-19
+**Contexto:** o plano semanal precisa sobreviver a recarregamentos e permitir marcar o que foi feito.
+**Decisão:** tabela `training_plans` com `week_start` (segunda-feira UTC) único e `activities_json`. Geração determinística de 7 atividades (seg–dom) a partir dos insights de todo o histórico até agora: radar mais fraco, fase com mais erros, categoria de treino com pior acerto, além de revisão e partida. Status `todo|done|skipped` via `PATCH`; `POST /api/stats/plan/regenerate` recria e reseta os status.
+**Consequência:** o plano não se adapta sozinho no meio da semana; é preciso regenerar. Documentado em `docs/STATS.md`.
+
+## D-032 — Treino adaptativo, conquistas e metas saudáveis sem gamificação artificial
+
+**Data:** 2026-12-19
+**Contexto:** recomendar treino com base em evidências reais e motivar sem pontos, ranking ou punição.
+**Decisão:** `GET /api/training/adaptive` prioriza categoria de treino com ≥ 2 tentativas e acerto < 75% (menor acerto), depois radar mais fraco mapeado para categoria, depois `mate-em-1`; se a categoria escolhida não tiver puzzles, cai para `mate-em-1` com `due:false` e explica a troca no motivo. `services/achievements.ts` deriva 8 conquistas all-time (partidas, análises, acertos, temas, relatórios, marcos de volume) e 4 metas semanais opcionais (2 partidas, 1 análise, 5 exercícios, 1 relatório) dos dados até `now`, com avisos de que não há pontos, ranking, recompensa artificial, punição ou perda de progresso. Ambos são calculados sob demanda, sem tabelas próprias.
+**Consequência:** conquistas não têm notificação nem data de desbloqueio; metas são um retrato da semana corrente em UTC. UI `/training` carrega os recomendados; `/stats` mostra conquistas e metas com barras acessíveis.

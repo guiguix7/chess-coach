@@ -136,3 +136,31 @@
 **Próximo passo exato**
 - Fase 5: rating próprio e de treino, evolução semanal/mensal com filtros e radar de habilidades a partir dos dados já agregados por `stats.ts`; depois relatório pós-partida (Ollama + fatos), plano semanal e conquistas.
 
+## 2026-12-19 — Fase 5 concluída: rating Glicko-2, radar, relatório pós-partida, plano, conquistas e treino adaptativo
+
+**Feito**
+- **Rating interno (Glicko-2)** (`analytics/glicko2.ts`, `services/insights.ts`): rating de jogos com oponente = `engine_level` (RD 80 calibrado / 350 não calibrado) e rating de treino separado (alvo `800 + 300 × (dificuldade − 1)`, RD 100), ambos com RD, intervalo, confiança, provisório e histórico; `current` corta em `to` do período consultado e `history` filtra `[from, to]`.
+- **Radar de 9 dimensões** (tática, cálculo, abertura, estratégia/meio-jogo, finais, defesa, ataque, conversão, gestão de tempo), com janela anterior de igual duração, delta só com os dois lados, observações, método e confiança; tática usa taxa de acerto dos exercícios nas duas janelas quando há treino em qualquer uma (fonte consistente; janela sem tentativas = amostra insuficiente) e só cai para lances táticos sem treino. Gestão de tempo é proporção de lances registrados entre 0,5 e 60 s (proxy; jogos reais ainda sem tempo até o relógio da Fase 6).
+- **Estilo e tendências**: 6 traços observados (não personalidade); gráficos SVG de rating de jogos, rating de treino, precisão por partida, V/E/D acumulados, erros por fase, treino por semana e tabela por categoria; filtros 7/30/90 dias, 6 meses, 1 ano, todo o histórico e personalizado (datas civis).
+- **Relatório pós-partida persistido** (`game_reports`, `services/reports.ts`, `ReportPanel` na análise): fatos e pedagogia determinísticos do Stockfish sempre disponíveis; Ollama local opcional em 4 blocos JSON validados (SAN só dos fatos, sem dígitos fora de SAN, até 2 tentativas com correção), cache estável para `generated`, retry para determinístico salvo, `force` e `aiError` com fallback `stockfish-deterministic`/`unavailable`.
+- **Plano semanal persistido** (`training_plans`, 7 atividades seg–dom, status todo/done/skipped, reorganizar) e **treino adaptativo** (`/api/training/adaptive`: categoria com pior acerto com ≥ 2 tentativas, senão radar mais fraco, fallback `mate-em-1`; motivo explica se a categoria não tinha exercícios).
+- **Conquistas e metas saudáveis** (`services/achievements.ts`): 8 marcos all-time e 4 metas opcionais da semana UTC, sem pontos, ranking, punição ou perda de progresso, com barras acessíveis.
+- **Responsividade**: navbar do `AppShell` quebra em duas linhas em telas estreitas (corrigiu overflow horizontal de 572 px em 390 px); validado em 390×844 em `/stats`, `/training`, `/analysis/:id` e `/coach` (largura 380 = viewport, sem overflow).
+- **Docs**: `docs/STATS.md` reescrito cobrindo endpoints, ratings, radar, estilo, gráficos, plano, adaptativo, relatório, conquistas e limitações.
+
+**Verificação**
+- `npm run typecheck` (server + web): verde.
+- `npm run build`: verde (web 511,41 kB / 150,13 kB gzip; CSS 36,20 kB).
+- Testes: `test/insights.test.ts` (5) e `test/report.test.ts` (2 novos: Ollama simulado com sucesso/cache/force e rejeição por número/SAN fora dos fatos com retry). Suíte completa: 123 testes verdes em 15 arquivos + 1 arquivo opt-in pulado (3 testes pulados), 60,34 s.
+- Smoke no navegador real (build em 127.0.0.1:3001): `/stats` com 3 partidas/1 análise/9 tentativas reais — gráficos, radar de 9 dimensões, 4 de 8 marcos, semana de 14 a 20/12, filtros 7/90 dias e personalizado funcionando, console limpo; `/analysis` → gerar relatório da análise real com Ollama (`gemma3:4b`) demorou ~8 min (2 tentativas de 240 s) e salvou o determinístico em `game_reports` (1 linha) com fallback; `/training` carregou o treino adaptativo e os exercícios recomendados; `/coach` e mobile sem overflow.
+
+**Limitações registradas**
+- Rating interno não é Elo oficial e herda calibração parcial dos bots (1500–2800 ainda não separados); amostra real pequena → rating provisório/RD alto.
+- Gestão de tempo é proxy e fica sem dados enquanto partidas reais não registram tempo por lance (Fase 6).
+- Relatório com Ollama pode demorar até ~2 × `OLLAMA_TIMEOUT_MS` (240 s cada) antes de cair no determinístico; valida SAN e números fora de SAN, mas não garante toda afirmação semântica do modelo (fatos Stockfish permanecem separados).
+- Conquistas/metas são derivadas a cada consulta (sem notificação/histórico de desbloqueio); plano semanal só é atualizado ao regenerar.
+- `docs/REPORT.md` pré-existente não foi alterado.
+
+**Próximo passo exato**
+- Prioridade 2 (coach/treino): streaming do chat, temas táticos restantes (atração, sobrecarga, eliminação da defesa, táticas defensivas, redes de mate, xeques descobertos), repertório pessoal de aberturas e modo raciocínio; depois Fase 6 (relógio e tempo por lance, configurações/perfil, posição personalizada, modos de jogo, perfis de adversário, acessibilidade) e Fase 7.
+

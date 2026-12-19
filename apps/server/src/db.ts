@@ -125,6 +125,24 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS game_reports (
+  id TEXT PRIMARY KEY,
+  game_id TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  analysis_id TEXT NOT NULL UNIQUE REFERENCES analyses(id) ON DELETE CASCADE,
+  source TEXT NOT NULL CHECK (source IN ('stockfish-deterministic', 'stockfish+ollama')),
+  content_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS training_plans (
+  id TEXT PRIMARY KEY,
+  week_start TEXT NOT NULL UNIQUE,
+  activities_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_moves_game ON moves(game_id, ply);
 CREATE INDEX IF NOT EXISTS idx_games_updated ON games(updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_analyses_game ON analyses(game_id, created_at DESC);
