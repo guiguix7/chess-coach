@@ -10,6 +10,8 @@ import { registerAnalysisRoutes } from './routes/analysis.js';
 import { registerCoachRoutes } from './routes/coach.js';
 import { registerEngineRoutes } from './routes/engine.js';
 import { registerGameRoutes } from './routes/games.js';
+import { registerStatsRoutes } from './routes/stats.js';
+import { registerTrainingRoutes } from './routes/training.js';
 
 export async function buildApp(db: Db, options: { logger?: boolean } = {}): Promise<FastifyInstance> {
   const app = Fastify({
@@ -53,6 +55,8 @@ export async function buildApp(db: Db, options: { logger?: boolean } = {}): Prom
   registerGameRoutes(app, db);
   registerAnalysisRoutes(app, db);
   registerCoachRoutes(app, db);
+  registerTrainingRoutes(app, db);
+  registerStatsRoutes(app, db);
   registerEngineRoutes(app);
 
   if (existsSync(WEB_DIST)) {

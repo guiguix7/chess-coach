@@ -14,6 +14,7 @@ import {
 import type { Db } from '../db.js';
 import { stockfish, type EngineScore } from '../engine/stockfish.js';
 import { AppError } from '../errors.js';
+import { createOwnErrorPuzzles } from '../training/puzzles.js';
 import { getGame, START_FEN, type MoveRow } from './games.js';
 
 export const ANALYSIS_VERSION = 1;
@@ -476,6 +477,13 @@ async function processAnalysis(db: Db, id: string): Promise<void> {
     db.prepare(
       "UPDATE analyses SET status = 'done', result_json = ?, error = NULL, progress = ?, total = ?, updated_at = ? WHERE id = ?",
     ).run(JSON.stringify(report), total, total, nowIso(), id);
+
+    // Fase 4: cada erro do jogador vira um exercício de treino (idempotente).
+    try {
+      createOwnErrorPuzzles(db, row.game_id, id, report, game.game.player_color);
+    } catch (error) {
+      console.error('[training] falha ao gerar exercícios a partir da análise:', error);
+    }
   } catch (error) {
     const message = error instanceof AppError ? error.message : 'Falha inesperada durante a análise.';
     try {

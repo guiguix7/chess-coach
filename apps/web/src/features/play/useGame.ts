@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type GameDetail } from '../../lib/api';
+import { botDelayMs } from '../../lib/botTiming';
 import { buildChess } from '../../lib/chess';
 import type { PromotionPiece } from './PromotionDialog';
 
@@ -55,6 +56,9 @@ export function useGame(gameId: string) {
       const seq = ++seqRef.current;
       setBusy('engine');
       try {
+        // Pausa humana: o bot "pensa" antes de jogar. Cancelável por desfazer/saída.
+        await new Promise<void>((resolve) => setTimeout(resolve, botDelayMs(level)));
+        if (!mountedRef.current || seq !== seqRef.current) return;
         const chess = buildChess(snapshot.moves.map((move) => move.san));
         const { bestMove } = await api.engineMove(chess.fen(), level);
         if (!mountedRef.current || seq !== seqRef.current) return;

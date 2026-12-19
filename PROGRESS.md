@@ -67,3 +67,72 @@
 
 **Bloqueios**
 - Nenhum.
+
+## 2026-12-19 — Fase 4 concluída (treinamento: erros próprios, táticas, finais, aberturas, repetição espaçada)
+
+**Feito**
+- Banco: tabelas `puzzles`, `puzzle_progress`, `puzzle_attempts` (db.ts).
+- Exercícios dos próprios erros (`src/training/puzzles.ts`): gerados ao concluir a análise (`mistake`/`blunder`/`decisive-blunder` do jogador), linha = PV do Stockfish (até 6 lances), dedupe por FEN+melhor lance, vínculo com partida/análise/ply; sync no boot para análises antigas.
+- Repetição espaçada (`src/training/spaced.ts`): intervalos 1/3/7/14/30 dias, nível 0–5, erro zera e volta em 1 dia.
+- Conteúdo curado (`src/training/content.ts`): 6 exercícios (mate em 1 ×2, garfo, cravada, oposição em rei e peão, peão passado com torre), 8 aberturas com ideias/planos/erros/armadilhas, 12 lições (8 estratégia + 4 finais).
+- Serviço e rotas (`services/training.ts`, `routes/training.ts`): overview, listagem sem solução, resolução com sequência SAN normalizada por chess.js, desistência, biblioteca; validações por schema.
+- Frontend: rota `/training` e link “Treinar”; `TrainingPage` (estatísticas, filtros, fila), `PuzzleTrainer` (tabuleiro com dica, desistência, tentar de novo, linha correta, próxima revisão, origem do erro próprio), `OpeningsTab` (tabuleiro navegável, linha principal/armadilha), `LessonsTab` (estratégia e finais).
+- Docs: `docs/TRAINING.md`, decisões D-017 a D-021, README inicial.
+
+**Verificação**
+- `npm run typecheck` (server + web): verde.
+- `npm test -w @chesscoach/server`: 10 arquivos, 101 testes verdes + 1 real opt-in pulado (novos: 3 de conteúdo curado — lances legais e primeiro lance = Stockfish real; 10 de API/serviço: biblioteca, overview, filtros, erro/solução/desistência, lances múltiplos, 1→3 dias, validações, idempotência, exercício gerado de análise real `f3 e5 g4 Qh4#`).
+- `npm run build`: verde (web 440 kB / 134 kB gzip).
+- Smoke no navegador (build servido em 127.0.0.1:3001): 3 abas; resolver mate em 1 por clique; errar de propósito e ver solução/conceito/próxima revisão; “Tentar de novo”; resolver dama em 1; exercício de garfo em 4 lances com respostas automáticas do adversário e confirmação da linha; overview atualizado (acertos 75%, 4 tentativas); aba Aberturas com tabuleiro e planos; aba Fundamentos com lições; dados de teste removidos (0 tentativas, 9 pendentes: 6 curados + 3 próprios gerados das análises reais existentes no banco).
+- Bug encontrado e corrigido no smoke: linha que termina em resposta do adversário (nº par de lances) não era confirmada pelo cliente; agora o cliente reenvia a linha completa para o servidor fechar como `solved`.
+
+**Limitações registradas**
+- Só 3 temas táticos curados (mate em 1, garfo, cravada); demais temas do manual ficam para a evolução do banco. Linha exata: alternativa que também ganha conta como erro. Aberturas ainda não têm treino de memorização nem repertório pessoal.
+
+**Próximo passo exato**
+- Fase 5: estatísticas e evolução (painel com partidas, vitórias/derrotas/empates, precisão por fase, rating próprio, gráficos de evolução, radar de habilidades, histórico de treino, relatório pós-partida com resumo do treinador).
+
+## 2026-12-19 — Ritmo do bot, sons, animação e calibração da dificuldade
+
+**Feito**
+- **Atraso do bot** (`apps/web/src/lib/botTiming.ts`, `useGame.ts`): espera de 450–1100 ms antes de pedir o lance (níveis mais altos esperam um pouco mais, variação de ±25 %), com “pensando…” visível e cancelamento por saída/desfazer.
+- **Sons** (`apps/web/src/lib/sounds.ts`, `GameScreen.tsx`, `main.tsx`): sons sintetizados com Web Audio (lance, captura, roque, xeque, promoção, xeque-mate, vitória, derrota, empate), sem arquivos externos; caixa “Sons” no card Tabuleiro com preferência salva; áudio desbloqueado no primeiro gesto.
+- **Animação**: tabuleiro com 220 ms de animação e transição suave nas casas.
+- **Calibração dos bots** (`apps/server/src/engine/calibration.ts`, `calibrate-cli.ts`, `test/engine-levels.test.ts`, `docs/BOT-LEVELS.md`): modo posições (10 posições) e modo partidas entre níveis adjacentes (`--cap`, `--plies`, `--adj`); teste opt-in `ENGINE_CALIBRATION=1`; configuração dos níveis mantida.
+
+**Verificação**
+- `npm run typecheck` (server + web): verde; `npm run build`: verde (web 444 kB / 135 kB gzip).
+- `npx tsx src/engine/calibrate-cli.ts` (decisões, 7 níveis × 10 posições): todos os lances legais; perda média de 0 a 31 cp; ordem não monotônica na amostra pequena (ver `docs/BOT-LEVELS.md`).
+- Partidas com teto de 200 ms (60 lances, ±400 cp): 800 Casual 1,5×0,5 400 Aprendiz; 1200 Clube 1,5×0,5 800 Casual; 1500×1200 1×1; 1500 2×0 1800; 1800 2×0 2200; 2200×2800 1×1.
+- Partidas com tempo real (40 lances, ±300 cp): 800×400 1×1; 1200 2×0 800; 1500 1,5×0,5 1200; 1500×1800 1×1; 1800×2200 1×1; 2200 1,5×0,5 2800. Conclusão: 1200 > 800 e 1500 > 1200 confirmados; níveis 1500–2800 não se separaram em partidas curtas; Elo nominal não verificado.
+- Teste opt-in `ENGINE_CALIBRATION=1`: 6/6 verdes em 72 s (todos os lances legais; perda média do Elite ≤ Aprendiz; Elite soma mais pontos que o Aprendiz em 2 partidas).
+- Smoke no navegador: “Sons” ligado cria osciladores no lance do jogador e no lance do bot; “Sons” desligado (persistido como `off`) não cria nenhum som no turno seguinte; bot levou ~1,2 s e ~0,7 s para responder (atraso + cálculo); sem erros no console; partida e preferência de teste limpas do banco.
+
+**Limitações registradas**
+- Sons só existem na tela de jogo; sem som de xeque-mate não testado manualmente (lógica `soundForSan` cobre `#`, `+`, `O-O`, `=`, `x`).
+- Níveis altos (1500–2800) não tiveram ordem separada em partidas curtas; ver `docs/BOT-LEVELS.md` para o que seria preciso medir.
+
+## 2026-12-19 — Mais temas táticos, soluções alternativas, chat do treinador, início da Fase 5 (estatísticas) e code review
+
+**Feito**
+- **Alternativas** (`puzzles.alternatives_json` + migração idempotente em `db.ts`): primeiro lance alternativo aceito como acerto (declarado nos curados, ex. `Rc2` no final de torre e peão; ou derivado do MultiPV da análise até 15 cp do melhor nos erros próprios, `alternativeMovesFor`, máx. 3). `alternatives` é devolvido em `solved`/`wrong`/`revealed`, nunca na listagem; a UI mostra “Também vale: …”. `continue` ganhou `final: boolean` e o `PuzzleTrainer` passou a usá-lo em vez de `solutionLength`.
+- **5 novos exercícios curados verificados com Stockfish** (profundidade 14, até 700 ms): `mate-em-dois-dama-cavalo`, `espeto-coluna-dama`, `ataque-descoberto-xeque-duplo`, `desvio-dama-mate-fila-8` e `sacrificio-dama-afogado`; categorias novas `mate-em-2`, `espeto`, `ataque-descoberto`, `desvio`, `sacrificio` em `TRAINING_CATEGORIES`/`CATEGORY_LABELS` (lista da UI vem do overview). Total: 11 curados (8 temas táticos + finais). Candidato `Re8+` no desvio foi reprovado pelo teste (ilegal; dama em e2 bloqueia a torre).
+- **Chat do treinador** (`chat_conversations`, `chat_messages`, `coach/chatPrompt.ts`, `services/chat.ts`, rotas `/api/coach/chat/conversations...`, tela `/coach` e link “Treinador”): conversa com partida opcional; o system prompt recebe lances (SAN) + última análise concluída (precisão, perda, erros e até 5 momentos críticos do jogador) ou aviso de ausência; histórico de até 16 mensagens; falha do Ollama (502/503/504/408) remove a mensagem pendente; título derivado da primeira mensagem; exclusão de conversa. Sem streaming.
+- **Estatísticas — primeira fatia da Fase 5** (`services/stats.ts`, `GET /api/stats/overview`, tela `/stats`, `docs/STATS.md`): partidas/resultados por cor e nível do adversário (aproveitamento), análise pela última análise concluída de cada partida (precisão, perda, erros e por fase), treino (tentativas, acerto, tempo médio, dias ativos, sequência em UTC, por tema), atividade em 8 janelas de 7 dias e linha do tempo das últimas 12 partidas finalizadas; estados vazios sem números inventados.
+- **Code review** (`docs/CODE-REVIEW.md`): 4 defeitos encontrados e corrigidos (alternativa ilegal `Re8+`; expectativa errada de `final` no mate em 2; teste de calibração fixo em 10 posições com amostra agora de 15; teste de conteúdo sem checagem de alternativas). `calibrate-cli.ts` deixou de fixar “6 curadas”; `docs/BOT-LEVELS.md` registra que a amostra mudou e não foi remedida.
+- **Docs**: `TRAINING.md`, `COACH.md`, `STATS.md`, `CODE-REVIEW.md`, README, TASKS, DECISIONS (D-024 a D-027).
+
+**Verificação**
+- `npm run typecheck` (server + web): verde.
+- `npm test -w @chesscoach/server`: 13 arquivos verdes + 1 opt-in pulado; 116 testes verdes | 3 pulados (novos: 6 de chat com Ollama simulado, 2 de estatísticas, 2 de treino para alternativas/novos temas, além das extensões nos testes de conteúdo e engine-levels).
+- `npm run build`: verde (web 467 kB / 140 kB gzip).
+- Smoke no navegador (build em 127.0.0.1:3001): `/stats` com dados reais (2 partidas, 1 analisada, precisão 85,8%, perda 75 cp, erros 1/2/1, fases, atividade 8 semanas, linha do tempo); `/coach` com conversa criada pela UI ligada à partida real analisada e resposta real do `gemma3:4b` em ~25 s (“pior lance foi o 19. d4 … 553 centipawns”, igual ao relatório do Stockfish); `/training` com 10 categorias no filtro, puzzle de final novo e painel de solução revelada mostrando “Também vale: Rc2”. Cliques sintéticos não acionaram o tabuleiro no painel do navegador, então a resolução por lance na UI não foi testada manualmente (coberta pelos testes de API); sem erros no console; conversa, tentativas e progresso de teste removidos (0 conversas, 0 tentativas, 14 pendentes).
+
+**Limitações registradas**
+- Temas táticos restantes sem banco curado: atração, sobrecarga, eliminação da defesa, táticas defensivas, redes de mate e xeques descobertos. Alternativas só no primeiro lance (curadas declaradas ou MultiPV até 15 cp).
+- Chat sem streaming; histórico no prompt limitado às 16 últimas mensagens; streak em data UTC.
+- Fase 5 ainda incompleta: faltam rating próprio/treino, gráficos com filtros, radar de habilidades, relatório pós-partida, plano semanal, conquistas, diagnóstico de estilo e treino adaptativo. Amostra de calibração dos bots agora tem 15 posições e não foi remedida.
+
+**Próximo passo exato**
+- Fase 5: rating próprio e de treino, evolução semanal/mensal com filtros e radar de habilidades a partir dos dados já agregados por `stats.ts`; depois relatório pós-partida (Ollama + fatos), plano semanal e conquistas.
+

@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, type EngineLevel } from '../../lib/api';
 import { START_FEN } from '../../lib/chess';
+import { isSoundEnabled, playSound, setSoundEnabled, soundForSan } from '../../lib/sounds';
 import { Board } from './Board';
 import { MoveList } from './MoveList';
 import {
@@ -23,7 +24,9 @@ export function GameScreen({ gameId }: GameScreenProps) {
   const [levels, setLevels] = useState<EngineLevel[]>([]);
   const [themeId, setThemeId] = useState(loadThemeId);
   const [showCoordinates, setShowCoordinates] = useState(true);
+  const [soundEnabled, setSoundEnabledState] = useState(isSoundEnabled);
   const [confirmResign, setConfirmResign] = useState(false);
+  const sfxRef = useRef({ ready: false, moveKey: null as string | null, moveCount: 0, outcomeKey: null as string | null });
 
   useEffect(() => {
     let cancelled = false;
@@ -49,6 +52,40 @@ export function GameScreen({ gameId }: GameScreenProps) {
   useEffect(() => {
     if (busy || finished) setConfirmResign(false);
   }, [busy, finished]);
+
+  // Sons: novo lance (jogador ou bot) e fim de jogo; não toca ao abrir uma partida já em andamento.
+  useEffect(() => {
+    if (!detail) return;
+    const state = sfxRef.current;
+    const last = detail.moves[detail.moves.length - 1] ?? null;
+    const moveKey = last ? `${detail.moves.length}:${last.san}:${last.fen_after}` : null;
+    const finalResult = detail.game.result ?? detail.status.result ?? null;
+    const outcomeKey = finalResult
+      ? `${finalResult}:${detail.game.result_reason ?? detail.status.reason ?? ''}`
+      : null;
+    if (!state.ready) {
+      state.ready = true;
+      state.moveKey = moveKey;
+      state.moveCount = detail.moves.length;
+      state.outcomeKey = outcomeKey;
+      return;
+    }
+    let mateSound = false;
+    if (detail.moves.length < state.moveCount) {
+      // Desfazer: não toca som de lance.
+    } else if (moveKey && moveKey !== state.moveKey && last) {
+      const sound = soundForSan(last.san);
+      mateSound = sound === 'checkmate';
+      playSound(sound);
+    }
+    state.moveKey = moveKey;
+    state.moveCount = detail.moves.length;
+    if (outcomeKey && outcomeKey !== state.outcomeKey && !mateSound) {
+      const outcome = finalResult ? outcomeFor(detail.game, finalResult) : null;
+      playSound(outcome === 'win' ? 'win' : outcome === 'loss' ? 'loss' : 'draw');
+    }
+    state.outcomeKey = outcomeKey;
+  }, [detail]);
 
   const levelInfo = useMemo(
     () => levels.find((item) => item.elo === game?.engine_level) ?? null,
@@ -274,15 +311,29 @@ export function GameScreen({ gameId }: GameScreenProps) {
                 />
               ))}
             </div>
-            <label className="flex cursor-pointer items-center gap-2 text-sm text-sage-300">
-              <input
-                type="checkbox"
-                checked={showCoordinates}
-                onChange={(event) => setShowCoordinates(event.target.checked)}
-                className="accent-amber-500"
-              />
-              Coordenadas
-            </label>
+            <div className="flex flex-col gap-1.5">
+              <label className="flex cursor-pointer items-center gap-2 text-sm text-sage-300">
+                <input
+                  type="checkbox"
+                  checked={showCoordinates}
+                  onChange={(event) => setShowCoordinates(event.target.checked)}
+                  className="accent-amber-500"
+                />
+                Coordenadas
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 text-sm text-sage-300">
+                <input
+                  type="checkbox"
+                  checked={soundEnabled}
+                  onChange={(event) => {
+                    setSoundEnabled(event.target.checked);
+                    setSoundEnabledState(event.target.checked);
+                  }}
+                  className="accent-amber-500"
+                />
+                Sons
+              </label>
+            </div>
           </div>
         </div>
       </aside>

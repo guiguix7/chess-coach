@@ -153,6 +153,8 @@ export interface ChatOptions {
   model: string;
   system: string;
   user: string;
+  /** Mensagens anteriores da conversa (opcional), em ordem. */
+  history?: { role: 'user' | 'assistant'; content: string }[];
   /** JSON Schema opcional: o Ollama restringe a saída a ele. */
   schema?: object;
   temperature?: number;
@@ -185,6 +187,7 @@ export async function chatWithOllama(options: ChatOptions): Promise<ChatResult> 
     keep_alive: process.env.OLLAMA_KEEP_ALIVE ?? '10m',
     messages: [
       { role: 'system', content: options.system },
+      ...(options.history ?? []),
       { role: 'user', content: options.user },
     ],
     options: {

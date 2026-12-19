@@ -2,7 +2,10 @@ import { Link, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
 import { AnalysisPage } from './features/analysis/AnalysisPage';
 import { HistoryPage } from './features/analysis/HistoryPage';
+import { CoachChatPage } from './features/coach/CoachChatPage';
 import { PlayPage } from './features/play/PlayPage';
+import { StatsPage } from './features/stats/StatsPage';
+import { TrainingPage } from './features/training/TrainingPage';
 
 function NotFoundPage() {
   return (
@@ -25,6 +28,9 @@ export function App() {
         <Route path="/play/:gameId" element={<PlayPage />} />
         <Route path="/analysis" element={<HistoryPage />} />
         <Route path="/analysis/:gameId" element={<AnalysisPage />} />
+        <Route path="/training" element={<TrainingPage />} />
+        <Route path="/coach" element={<CoachChatPage />} />
+        <Route path="/stats" element={<StatsPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

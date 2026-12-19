@@ -250,6 +250,204 @@ export interface OllamaStatus {
   error: string | null;
 }
 
+export type TrainingCategory =
+  | 'mate-em-1'
+  | 'mate-em-2'
+  | 'garfo'
+  | 'cravada'
+  | 'espeto'
+  | 'ataque-descoberto'
+  | 'desvio'
+  | 'sacrificio'
+  | 'final'
+  | 'erro-proprio';
+export type PuzzleSource = 'own-error' | 'curated';
+export type LastResult = 'correct' | 'wrong';
+
+export interface TrainingProgress {
+  level: number;
+  dueAt: string;
+  due: boolean;
+  lastResult: LastResult | null;
+  correctCount: number;
+  wrongCount: number;
+}
+
+export interface TrainingPuzzle {
+  id: string;
+  source: PuzzleSource;
+  category: TrainingCategory;
+  categoryLabel: string;
+  title: string;
+  objective: string;
+  hint: string;
+  concept: string;
+  fen: string;
+  sideToMove: PlayerColor;
+  difficulty: number;
+  solutionLength: number;
+  createdAt: string;
+  originGameId: string | null;
+  originPly: number | null;
+  progress: TrainingProgress;
+}
+
+export interface TrainingCategoryStats {
+  category: TrainingCategory;
+  label: string;
+  total: number;
+  due: number;
+  correct: number;
+  wrong: number;
+  accuracy: number | null;
+}
+
+export interface TrainingOverview {
+  generatedAt: string;
+  totals: { puzzles: number; ownErrors: number; curated: number; dueNow: number };
+  attempts: {
+    total: number;
+    correct: number;
+    wrong: number;
+    accuracy: number | null;
+    averageTimeMs: number | null;
+    last24h: number;
+  };
+  categories: TrainingCategoryStats[];
+  recent: { puzzleId: string; title: string; correct: boolean; timeMs: number | null; createdAt: string }[];
+}
+
+export interface PuzzleProgressUpdate {
+  level: number;
+  dueAt: string;
+  intervalDays: number;
+  lastResult: LastResult;
+  correctCount: number;
+  wrongCount: number;
+}
+
+export type TrainingMoveResponse =
+  | { status: 'continue'; reply: string; final: boolean }
+  | {
+      status: 'solved' | 'wrong' | 'revealed';
+      solution: string[];
+      alternatives: string[];
+      explanation: string;
+      concept: string;
+      progress: PuzzleProgressUpdate;
+    };
+
+export interface TrainingOpening {
+  id: string;
+  name: string;
+  family: 'aberta' | 'semiaberta' | 'fechada';
+  moves: string[];
+  ideas: string[];
+  plans: string[];
+  commonMistakes: string[];
+  trap?: { moves: string[]; note: string };
+}
+
+export interface TrainingLesson {
+  id: string;
+  area: 'estrategia' | 'final';
+  title: string;
+  summary: string;
+  points: string[];
+  exampleFen?: string;
+}
+
+export interface TrainingLibrary {
+  openings: TrainingOpening[];
+  lessons: TrainingLesson[];
+}
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  model: string | null;
+  createdAt: string;
+}
+
+export interface ChatConversationSummary {
+  id: string;
+  title: string;
+  gameId: string | null;
+  model: string | null;
+  createdAt: string;
+  updatedAt: string;
+  messageCount: number;
+}
+
+export interface ChatConversationDetail extends ChatConversationSummary {
+  messages: ChatMessage[];
+}
+
+export interface StatsOverview {
+  generatedAt: string;
+  games: {
+    total: number;
+    finished: number;
+    inProgress: number;
+    wins: number;
+    draws: number;
+    losses: number;
+    byColor: { color: PlayerColor; games: number; wins: number; draws: number; losses: number }[];
+    byLevel: {
+      elo: number | null;
+      label: string;
+      calibrated: boolean;
+      games: number;
+      wins: number;
+      draws: number;
+      losses: number;
+      scorePct: number | null;
+    }[];
+  };
+  analysis: {
+    analyzedGames: number;
+    playerMoves: number;
+    averageAccuracy: number | null;
+    averageCpLoss: number | null;
+    byPhase: {
+      phase: 'opening' | 'middlegame' | 'endgame';
+      moves: number;
+      accuracy: number | null;
+      averageCpLoss: number | null;
+    }[];
+    errors: { inaccuracy: number; mistake: number; blunder: number; decisiveBlunder: number };
+  };
+  training: {
+    attempts: number;
+    correct: number;
+    wrong: number;
+    accuracy: number | null;
+    averageTimeMs: number | null;
+    activeDays: number;
+    currentStreakDays: number;
+    byCategory: {
+      category: TrainingCategory;
+      label: string;
+      attempts: number;
+      correct: number;
+      accuracy: number | null;
+    }[];
+  };
+  activity: { weekStart: string; games: number; analyses: number; trainingAttempts: number }[];
+  timeline: {
+    gameId: string;
+    title: string;
+    playedAt: string;
+    playerColor: PlayerColor;
+    engineLevel: number | null;
+    resultForPlayer: 'win' | 'draw' | 'loss' | null;
+    playerAccuracy: number | null;
+    moveCount: number;
+    hasAnalysis: boolean;
+  }[];
+}
+
 export class ApiError extends Error {
   readonly status: number;
 
@@ -335,4 +533,44 @@ export const api = {
     request<ExplainResult>(
       `/api/analyses/${encodeURIComponent(analysisId)}/explain/${ply}`,
     ),
+  trainingOverview: () => request<TrainingOverview>('/api/training/overview'),
+  trainingPuzzles: (
+    params: { due?: boolean; category?: TrainingCategory; source?: PuzzleSource; limit?: number } = {},
+  ) => {
+    const query = new URLSearchParams();
+    if (params.due) query.set('due', 'true');
+    if (params.category) query.set('category', params.category);
+    if (params.source) query.set('source', params.source);
+    if (params.limit !== undefined) query.set('limit', String(params.limit));
+    const suffix = query.toString();
+    return request<TrainingPuzzle[]>(`/api/training/puzzles${suffix ? `?${suffix}` : ''}`);
+  },
+  trainingMove: (puzzleId: string, moves: string[], timeMs?: number) =>
+    request<TrainingMoveResponse>(`/api/training/puzzles/${encodeURIComponent(puzzleId)}/move`, {
+      method: 'POST',
+      ...json({ moves, ...(timeMs !== undefined ? { timeMs } : {}) }),
+    }),
+  trainingGiveUp: (puzzleId: string, timeMs?: number) =>
+    request<TrainingMoveResponse>(`/api/training/puzzles/${encodeURIComponent(puzzleId)}/give-up`, {
+      method: 'POST',
+      ...json(timeMs !== undefined ? { timeMs } : {}),
+    }),
+  trainingLibrary: () => request<TrainingLibrary>('/api/training/library'),
+  chatConversations: () => request<ChatConversationSummary[]>('/api/coach/chat/conversations'),
+  createChatConversation: (input: { title?: string; gameId?: string } = {}) =>
+    request<ChatConversationDetail>('/api/coach/chat/conversations', {
+      method: 'POST',
+      ...json(input),
+    }),
+  getChatConversation: (id: string) =>
+    request<ChatConversationDetail>(`/api/coach/chat/conversations/${encodeURIComponent(id)}`),
+  deleteChatConversation: (id: string) =>
+    request<void>(`/api/coach/chat/conversations/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  sendChatMessage: (id: string, content: string, signal?: AbortSignal) =>
+    request<ChatConversationDetail>(`/api/coach/chat/conversations/${encodeURIComponent(id)}/messages`, {
+      method: 'POST',
+      ...json({ content }),
+      ...(signal ? { signal } : {}),
+    }),
+  statsOverview: () => request<StatsOverview>('/api/stats/overview'),
 };

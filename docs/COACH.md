@@ -27,6 +27,11 @@ maiores e melhores em português/JSON (ex.: `qwen2.5:7b`) podem ser instalados c
 | `POST /api/analyses/:id/explain` `{ply, force?}` | Gera (ou devolve do cache) explicação validada. `cached:true/false` |
 | `GET /api/analyses/:id/explain/:ply` | Devolve a explicação armazenada mais recente para o ply |
 | `GET /api/analyses/:id` | Relatório Stockfish usado como fonte de fatos e fallback |
+| `GET /api/coach/chat/conversations` | Lista de conversas do chat (título, partida anexada, modelo, nº de mensagens) |
+| `POST /api/coach/chat/conversations` `{title?, gameId?}` | Cria conversa (201); `gameId` precisa existir (404 se não) |
+| `GET /api/coach/chat/conversations/:id` | Conversa com todas as mensagens em ordem |
+| `DELETE /api/coach/chat/conversations/:id` | Apaga conversa e mensagens (204) |
+| `POST /api/coach/chat/conversations/:id/messages` `{content}` | Envia mensagem (1–2000 caracteres), grava a resposta do Ollama e devolve a conversa atualizada |
 
 Validações: `ply` inteiro ≥ 1 dentro do total de lances; corpo sem campos extras; análise
 inexistente → 404; análise ainda não concluída → 409; Ollama fora/modelo ausente → 503;
@@ -110,10 +115,45 @@ system prompt (o pacote de fatos continua puro JSON). Respostas inválidas nunca
 - A meta do manual de medir alucinações em 100 posições avaliadas manualmente ainda não foi
   executada; o que está garantido por teste é a rejeição de JSON inválido, classificação divergente
   e lances fora dos fatos.
-- Ainda não há chat livre em streaming nem geração automática em lote das explicações de todos os
-  lances; a explicação é gerada sob demanda por lance e cacheada. A UI do treinador e o fallback
-  visual entram junto com a tela de análise.
+- O chat livre existe (seção 8), mas **sem streaming** e **sem geração em lote** das explicações de
+  todos os lances; a explicação é gerada sob demanda por lance e cacheada.
 - O cache é por `(análise, ply, modelo)` — refazer a análise com outros parâmetros gera nova
   explicação, mesmo que a posição seja a mesma.
 - A validação de lances citados cobre notação SAN; descrições em linguagem natural (ex.: “ameaça
   o rei”) não são verificadas semanticamente, apenas contra as instruções e os fatos enviados.
+
+## 8. Chat livre do treinador (2026-12-19)
+
+Além da explicação estruturada por lance, a tela `/coach` (“Treinador” no topo) permite conversar
+com o modelo local sobre uma partida sua.
+
+- **Tabelas**: `chat_conversations (id, title, game_id → games ON DELETE SET NULL, model,
+  created_at, updated_at)` e `chat_messages (id, conversation_id → chat_conversations ON DELETE
+  CASCADE, role user/assistant, content, model, created_at)`.
+- **Contexto enviado** (`services/chat.ts`, `buildChatContext`): quando a conversa tem `gameId`,
+  o system prompt recebe cor do jogador, adversário/nível, resultado, lista de lances em SAN (até
+  2200 caracteres) e, se houver análise concluída, a última análise: precisão, perda média,
+  contagens de erro e até 5 momentos críticos do jogador (lance, classe, perda em cp, melhor lance,
+  fase). Sem análise concluída, o contexto avisa que não há avaliações do Stockfish. Sem partida,
+  avisa que só conceitos gerais podem ser respondidos e que posições específicas não devem ser
+  avaliadas.
+- **Prompt** (`coach/chatPrompt.ts`): treinador em pt-BR, texto simples sem markdown, até ~5
+  parágrafos curtos, proibido inventar lances/avaliações/estatísticas; não calcula avaliações e
+  não substitui o Stockfish. Temperatura 0,4, `num_predict` 600, sem `format` (texto livre).
+- **Histórico**: as últimas 16 mensagens da conversa são enviadas entre o system e a nova
+  mensagem do usuário (`chatWithOllama` ganhou `history`); todas ficam salvas e visíveis.
+- **Fluxo e falhas**: a mensagem do usuário é gravada antes da chamada ao Ollama; se a geração
+  falhar (HTTP 500 → 502, offline → 503, timeout → 504, cliente cancelou → 408), a mensagem é
+  **removida** e a conversa não fica com mensagem pendente. O título “Nova conversa” vira o início
+  (60 caracteres) da primeira mensagem enviada com sucesso.
+- **UI**: lista de conversas com exclusão, criação com seletor opcional de partida (últimas 20),
+  balões de mensagem, aviso “Treinador pensando… (Ollama local pode levar até ~1 min)”, campo
+  restaurado em caso de erro.
+- **Testes** (`test/chat.test.ts`, Ollama simulado): 6 testes — CRUD/validações, contexto com
+  partida + análise real, contexto sem partida, mensagens inválidas sem chamar o modelo, falha
+  500/offline sem mensagem pendente, exclusão.
+- **Smoke real** (2026-12-19): conversa criada na UI com a partida real analisada (0-1, nível 800),
+  pergunta "Em uma frase, qual foi meu pior lance nesta partida?" respondida por `gemma3:4b` em
+  ~25 s: "O seu pior lance foi o 19. d4, que resultou em uma perda de 553 pontos de
+  centipavimento." O relatório real do Stockfish confirma `19. d4` como `blunder` de 553 cp.
+  Validação só do trecho numérico; a conversa de teste foi apagada do banco.

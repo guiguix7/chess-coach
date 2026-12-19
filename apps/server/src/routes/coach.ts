@@ -2,6 +2,13 @@ import type { FastifyInstance } from 'fastify';
 import { getOllamaStatus } from '../ai/ollama.js';
 import type { Db } from '../db.js';
 import { AppError } from '../errors.js';
+import {
+  createConversation,
+  deleteConversation,
+  getConversation,
+  listConversations,
+  sendChatMessage,
+} from '../services/chat.js';
 import { explainMove, getStoredExplanation } from '../services/coach.js';
 
 const ANALYSIS_PARAMS = {
@@ -13,6 +20,21 @@ const ANALYSIS_PARAMS = {
 interface ExplainBody {
   ply: number;
   force?: boolean;
+}
+
+const CHAT_PARAMS = {
+  type: 'object',
+  required: ['id'],
+  properties: { id: { type: 'string', minLength: 1, maxLength: 120 } },
+} as const;
+
+interface ChatCreateBody {
+  title?: string;
+  gameId?: string;
+}
+
+interface ChatMessageBody {
+  content: string;
 }
 
 export function registerCoachRoutes(app: FastifyInstance, db: Db): void {
@@ -47,6 +69,77 @@ export function registerCoachRoutes(app: FastifyInstance, db: Db): void {
       } catch (error) {
         if (error instanceof AppError && error.statusCode === 408) {
           throw new AppError(408, 'Geração de explicação cancelada.');
+        }
+        throw error;
+      }
+    },
+  );
+
+  app.get('/api/coach/chat/conversations', async () => listConversations(db));
+
+  app.post<{ Body: ChatCreateBody }>(
+    '/api/coach/chat/conversations',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            title: { type: 'string', minLength: 1, maxLength: 80 },
+            gameId: { type: 'string', minLength: 1, maxLength: 120 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const detail = createConversation(db, {
+        title: request.body?.title ?? null,
+        gameId: request.body?.gameId ?? null,
+      });
+      return reply.code(201).send(detail);
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/api/coach/chat/conversations/:id',
+    { schema: { params: CHAT_PARAMS } },
+    async (request) => getConversation(db, request.params.id),
+  );
+
+  app.delete<{ Params: { id: string } }>(
+    '/api/coach/chat/conversations/:id',
+    { schema: { params: CHAT_PARAMS } },
+    async (request, reply) => {
+      deleteConversation(db, request.params.id);
+      return reply.code(204).send();
+    },
+  );
+
+  app.post<{ Params: { id: string }; Body: ChatMessageBody }>(
+    '/api/coach/chat/conversations/:id/messages',
+    {
+      schema: {
+        params: CHAT_PARAMS,
+        body: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['content'],
+          properties: { content: { type: 'string', minLength: 1, maxLength: 2000 } },
+        },
+      },
+    },
+    async (request, reply) => {
+      const controller = new AbortController();
+      reply.raw.on('close', () => {
+        if (!reply.raw.writableEnded) controller.abort();
+      });
+      try {
+        return await sendChatMessage(db, request.params.id, request.body.content, {
+          signal: controller.signal,
+        });
+      } catch (error) {
+        if (error instanceof AppError && error.statusCode === 408) {
+          throw new AppError(408, 'Geração de resposta cancelada.');
         }
         throw error;
       }

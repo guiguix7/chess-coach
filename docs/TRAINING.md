@@ -1,0 +1,140 @@
+# Treinamento — ChessCoach (Fase 4)
+
+Este documento descreve o módulo de treino: exercícios gerados dos erros do jogador, banco curado
+de táticas e finais, repetição espaçada, biblioteca de aberturas e fundamentos. Tudo roda local,
+sem dados fictícios: todo progresso vem das tentativas registradas no banco SQLite.
+
+## 1. Fontes dos exercícios
+
+| Fonte (`source`) | Origem | Categoria |
+|---|---|---|
+| `own-error` | Erros do jogador em análises concluídas do Stockfish | `erro-proprio` ("Seus erros") |
+| `curated` | Banco curado e verificado por teste | `mate-em-1`, `mate-em-2`, `garfo`, `cravada`, `espeto`, `ataque-descoberto`, `desvio`, `sacrificio`, `final` |
+
+### 1.1 Exercícios dos próprios erros
+
+- Ao concluir uma análise (`services/analysis.ts`), cada lance **do jogador** classificado como
+  `mistake`, `blunder` ou `decisive-blunder` vira um exercício (até 6 lances da linha principal).
+- A posição é o `fenBefore` do lance; a solução é a linha principal do Stockfish
+  (`bestMove.pvSan`, validada por `chess.js` na análise).
+- Título: `n. SAN — classe`; objetivo: encontrar o melhor lance na mesma posição em que o erro
+  ocorreu; explicação: classe, perda em centipawns e linha indicada pelo motor.
+- **Alternativas**: linhas do MultiPV da mesma análise, do mesmo lado que jogava, cuja avaliação
+  para quem joga fica a até 15 centipawns do melhor lance (máximo 3, sem repetir o melhor) são
+  gravadas em `puzzles.alternatives_json` e aceitas como acerto no primeiro lance.
+- Deduplicação por SHA-1 de `fen + melhor lance UCI`: a mesma posição + mesmo melhor lance gera
+  um único exercício.
+- No boot, `syncOwnErrorPuzzles` varre a análise concluída mais recente de cada partida
+  (cobre partidas analisadas antes da Fase 4). Idempotente.
+- `origin_game_id`, `origin_analysis_id` e `origin_ply` ligam o exercício à partida original
+  (a UI mostra o atalho para a análise).
+
+### 1.2 Banco curado
+
+Em `src/training/content.ts`. O teste `test/training-content.test.ts` garante, com Stockfish real:
+
+- o FEN é válido e tem lances legais;
+- toda a linha-solução é legal (replay em `chess.js`);
+- o primeiro lance da solução é exatamente o `bestmove` do Stockfish (profundidade 14, até 700 ms);
+- as `alternatives` declaradas são SAN legais no FEN, diferentes do primeiro lance, sem repetição
+  e no máximo 3;
+- os 9 temas táticos/estratégicos (os 8 táticos + finais) têm pelo menos um exercício.
+
+Exercícios atuais (11): 2 mates em um, 1 mate em dois, 1 garfo, 1 cravada, 1 espeto, 1 ataque
+descoberto (xeque duplo), 1 desvio, 1 sacrifício de dama (mate afogado), 2 finais (oposição em rei
+e peão; peão passado apoiado por torre com alternativa `Rc2`). Cada exercício aceita, além da
+linha principal, as `alternatives` declaradas como primeiro lance (acerto imediato).
+
+## 2. Resolução de um exercício
+
+O cliente nunca recebe a solução na listagem (`GET /api/training/puzzles` omite `solution`).
+
+1. O jogador move no tabuleiro; o cliente converte para SAN e envia **todos** os lances desde a
+   posição inicial do exercício, incluindo as respostas do adversário:
+   `POST /api/training/puzzles/:id/move { moves: string[], timeMs? }`.
+2. O servidor normaliza cada lance com `chess.js` (lance ilegal → 400, sem registrar tentativa) e
+   compara com a linha-solução.
+3. Respostas:
+   - `{ status: 'continue', reply, final }` — prefixo correto; `reply` é o próximo lance do
+     adversário (o cliente aplica automaticamente e devolve a vez ao jogador). `final: true`
+     indica que `reply` é o último lance da linha: o cliente reenvia a linha completa para o
+     servidor fechar como `solved` (necessário porque linhas alternativas podem ter tamanhos
+     diferentes).
+   - `{ status: 'wrong', solution, alternatives, explanation, concept, progress }` — algum lance
+     saiu da linha; tentativa errada registrada, solução e explicação reveladas.
+   - `{ status: 'solved', solution, alternatives, explanation, concept, progress }` — linha
+     completa correta, ou primeiro lance igual a uma alternativa aceita; tentativa certa registrada.
+   - `{ status: 'revealed', solution, alternatives, explanation, concept, progress }` — resposta
+     de `give-up`.
+4. Quando a linha termina em uma resposta do adversário (`final: true`), o cliente envia a linha
+   completa em um segundo POST para confirmar a solução.
+5. `POST /api/training/puzzles/:id/give-up { timeMs? }` revela a solução e registra tentativa
+   errada (`status: 'revealed'`).
+
+Soluções alternativas: um primeiro lance legal diferente da linha principal só é aceito se
+estiver em `alternatives` (declaradas no exercício curado ou derivadas da análise com perda de
+até 15 cp para quem joga). Alternativas são devolvidas apenas no desfecho (erro, acerto ou
+revelação), nunca na listagem, e a tela mostra “Também vale: …”. Um lance fora da linha e fora das
+alternativas continua sendo erro; os exercícios curados foram escolhidos para ter lance inicial
+único ou linha forçada.
+
+## 3. Repetição espaçada
+
+Implementada em `src/training/spaced.ts`:
+
+- Intervalos: **1, 3, 7, 14, 30 dias** (conforme o manual).
+- Cada exercício tem `level` = acertos consecutivos (0–5). Começa em 0 com `due_at = created_at`
+  (pendente imediatamente).
+- Acerto: `level = min(level + 1, 5)`; prazo = intervalo do novo nível
+  (1→1 d, 2→3 d, 3→7 d, 4→14 d, 5→30 d).
+- Erro ou desistência: `level = 0`; prazo = 1 dia.
+- Praticar um exercício pela API antes do prazo é permitido ("Praticar todos" na UI) e também
+  atualiza o nível.
+- Toda tentativa fica em `puzzle_attempts (puzzle_id, correct, time_ms, played_moves_json,
+  created_at)`.
+
+Tabelas: `puzzles`, `puzzle_progress`, `puzzle_attempts` (ver `src/db.ts`).
+
+## 4. API
+
+| Método e rota | Descrição |
+|---|---|
+| `GET /api/training/overview` | Totais, pendências, acertos, tempo médio, estatísticas por categoria, últimas 8 tentativas |
+| `GET /api/training/puzzles?due=true&category=&source=&limit=` | Lista de exercícios (sem solução), ordenada por pendência e prazo |
+| `POST /api/training/puzzles/:id/move` | Confere a sequência de lances (ver §2); aceita alternativas de primeiro lance |
+| `POST /api/training/puzzles/:id/give-up` | Revela a solução (com alternativas) e registra erro |
+| `GET /api/training/library` | Aberturas (8) e lições de estratégia/finais (12) |
+
+Validações: filtros e corpo validados por schema (campos extras → 400); exercício inexistente →
+404; lance ilegal → 400; sequência par incompleta → 400; solução e progresso nunca são gravados em
+resposta a entrada inválida.
+
+## 5. Biblioteca (`GET /api/training/library`)
+
+- **Aberturas** (`OPENINGS`): Italiana, Espanhola, Escocesa, Siciliana, Francesa, Caro-Kann,
+  Gambito da Dama e Índia do Rei. Cada uma com família, lances, ideias, planos típicos, erros
+  frequentes e, quando existe, armadilha com linha própria. Todos os lances (inclusive os das
+  armadilhas) são validados por `chess.js` em teste.
+- **Lições** (`LESSONS`): 8 de estratégia (estrutura de peões, peões isolados/dobrados/passados,
+  colunas abertas, centro, desenvolvimento e segurança do rei, casas fracas, atividade e
+  coordenação, profilaxia e planos) e 4 de finais (rei e peão, torres, bispos e cavalos, damas e
+  empates teóricos). Texto curto e didático; sem dados inventados.
+
+## 6. Limitações conhecidas e próximos passos
+
+- **Categorias táticas**: 8 temas táticos + finais têm exercícios curados (mate em 1 e em 2,
+  garfo, cravada, espeto, ataque descoberto, desvio, sacrifício, finais). Temas do manual ainda
+  sem banco próprio: atração, sobrecarga, eliminação da defesa, táticas defensivas, redes de mate
+  e xeques descobertos (o xeque duplo por ataque descoberto já está coberto). Candidatos
+  reprovados nas medições com Stockfish não foram incluídos.
+- **Alternativas**: só o primeiro lance pode ser alternativo, e só quando declarado no exercício
+  curado ou derivado do MultiPV da análise (até 15 cp do melhor, até 3). Linhas alternativas mais
+  longas ou alternativas que não apareceram no MultiPV não são consideradas; nesses casos um
+  lance que também ganha ainda conta como erro.
+- **Puzzles externos (Lichess CC0)**: ainda não importados; o banco atual é curado + erros próprios.
+- **Aberturas**: a biblioteca é informativa (ideias e planos com tabuleiro navegável); ainda não
+  há treino de memorização ("qual o próximo lance?") nem repertório pessoal.
+- **Puzzles dos erros**: dependem de o jogador analisar partidas; só lances do jogador
+  (`player_color` da partida) com classe erro ou pior entram.
+- **Métricas**: acurácia de treino = acertos / tentativas registradas (inclui desistências);
+  tentativas de meio de linha não são registradas até o desfecho.

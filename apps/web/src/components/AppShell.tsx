@@ -29,6 +29,16 @@ export function AppShell() {
               Jogar
             </NavLink>
             <NavLink
+              to="/training"
+              className={({ isActive }) =>
+                `rounded-lg px-3 py-1.5 text-sm font-semibold transition ${
+                  isActive ? 'bg-amber-500/15 text-amber-300' : 'text-sage-300 hover:text-sand-100'
+                }`
+              }
+            >
+              Treinar
+            </NavLink>
+            <NavLink
               to="/analysis"
               className={({ isActive }) =>
                 `rounded-lg px-3 py-1.5 text-sm font-semibold transition ${
@@ -37,6 +47,26 @@ export function AppShell() {
               }
             >
               Histórico
+            </NavLink>
+            <NavLink
+              to="/coach"
+              className={({ isActive }) =>
+                `rounded-lg px-3 py-1.5 text-sm font-semibold transition ${
+                  isActive ? 'bg-amber-500/15 text-amber-300' : 'text-sage-300 hover:text-sand-100'
+                }`
+              }
+            >
+              Treinador
+            </NavLink>
+            <NavLink
+              to="/stats"
+              className={({ isActive }) =>
+                `rounded-lg px-3 py-1.5 text-sm font-semibold transition ${
+                  isActive ? 'bg-amber-500/15 text-amber-300' : 'text-sage-300 hover:text-sand-100'
+                }`
+              }
+            >
+              Estatísticas
             </NavLink>
           </nav>
         </div>
