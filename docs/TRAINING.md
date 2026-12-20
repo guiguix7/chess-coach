@@ -110,6 +110,10 @@ Tabelas: `puzzles`, `puzzle_progress`, `puzzle_attempts` (ver `src/db.ts`).
 | `POST /api/training/puzzles/:id/move` | Confere a sequência de lances (ver §2); aceita alternativas de primeiro lance |
 | `POST /api/training/puzzles/:id/give-up` | Revela a solução (com alternativas) e registra erro |
 | `GET /api/training/library` | Aberturas (8) e lições de estratégia/finais (12) |
+| `GET /api/training/openings/repertoire` | Todos os lados das 8 aberturas com `selected`, tentativas, acertos e precisão |
+| `PUT /api/training/openings/:id/repertoire` | Marca/desmarca um lado (`{color: 'w'\|'b', selected: boolean}`) no repertório pessoal |
+| `GET /api/training/openings/:id/quiz?color=w\|b` | Inicia o quiz do lado: primeiro lance do lado, FEN e último lance (sem a solução) |
+| `POST /api/training/openings/:id/quiz/move` | Confere `{color, ply, san}`; registra a tentativa e avança ou devolve o esperado |
 
 Validações: filtros e corpo validados por schema (campos extras → 400); exercício inexistente →
 404; lance ilegal → 400; sequência par incompleta → 400; solução e progresso nunca são gravados em
@@ -126,7 +130,33 @@ resposta a entrada inválida.
   coordenação, profilaxia e planos) e 4 de finais (rei e peão, torres, bispos e cavalos, damas e
   empates teóricos). Texto curto e didático; sem dados inventados.
 
-## 6. Limitações conhecidas e próximos passos
+## 6. Treino de aberturas e repertório pessoal
+
+- **Repertório pessoal**: na aba **Aberturas** de `/training`, o seletor **Estudar** mostra a
+  biblioteca com tabuleiro navegável; **Praticar repertório** abre o treino. Cada abertura tem
+  dois lados (brancas/pretas) e o botão **Adicionar/No repertório** alterna a seleção desse lado,
+  persistida localmente em `opening_repertoire(opening_id, color, created_at)`, sem FK (conteúdo
+  estático). A visão de repertório mostra os lances do lado na linha (ex.: Italiana = 3 lances das
+  brancas, 2 das pretas) e as estatísticas de memorização.
+- **Sessão de quiz**: o botão **Praticar repertório** percorre os lados selecionados (ou **Treinar**
+  em um lado isolado). O servidor devolve a posição antes do lance do jogador (FEN, `lastMoveUci`,
+  `ply`, passo e total), sem revelar o lance esperado. O adversário é aplicado automaticamente
+  pela linha da abertura. O jogador move no tabuleiro; o lance vira SAN com `chess.js` e é enviado
+  para conferência. **Erro**: registra a tentativa, informa "Não é esse: `<jogado>`. Na linha, o
+  lance é `<esperado>`. Tente de novo." e repete a mesma posição. **Acerto**: registra a tentativa e
+  avança para o próximo lance do lado (FEN já com a resposta adversária) ou conclui a linha com a
+  posição final. A sessão mostra acertos/tentativas e permite próxima abertura, repetir ou voltar.
+- **Persistência e métricas**: `opening_attempts(id, opening_id, color, ply, expected_san,
+  played_san, correct, created_at)`, índice por `(opening_id, color, created_at DESC)`. Precisão =
+  acertos / tentativas registradas (erros contam; acertos incluem todas as tentativas corretas).
+  Cada tentativa registrada atualiza o item e os totais na UI. É memorização da linha curada, não
+  avaliação de qualidade da abertura pelo Stockfish; o repertório vale apenas neste banco local.
+- **Validação**: o servidor rejeita abertura inexistente (404), cor inválida, `ply` fora da linha,
+  lance de lado errado ("Não é a vez deste lado nesta posição.") e SAN ilegal ("Lance inválido…"),
+  sem registrar tentativa. Testes em `test/openings.test.ts` percorrem as 8 aberturas × 2 lados
+  até `completed` usando os lances da linha, provando que todas são legais.
+
+## 7. Limitações conhecidas e próximos passos
 
 - **Categorias táticas**: os 15 temas (14 táticos + finais) têm exercícios curados verificados
   com Stockfish real: mate em 1 e em 2, garfo, cravada, espeto, ataque descoberto, desvio,
@@ -138,8 +168,9 @@ resposta a entrada inválida.
   longas ou alternativas que não apareceram no MultiPV não são consideradas; nesses casos um
   lance que também ganha ainda conta como erro.
 - **Puzzles externos (Lichess CC0)**: ainda não importados; o banco atual é curado + erros próprios.
-- **Aberturas**: a biblioteca é informativa (ideias e planos com tabuleiro navegável); ainda não
-  há treino de memorização ("qual o próximo lance?") nem repertório pessoal.
+- **Aberturas**: o quiz cobre somente a linha principal curada das 8 aberturas (sem ramificações
+  fora da linha, sem importar repertório externo e sem avaliar se a linha é boa para o seu estilo);
+  a biblioteca informativa continua disponível em **Estudar**.
 - **Puzzles dos erros**: dependem de o jogador analisar partidas; só lances do jogador
   (`player_color` da partida) com classe erro ou pior entram.
 - **Métricas**: acurácia de treino = acertos / tentativas registradas (inclui desistências);

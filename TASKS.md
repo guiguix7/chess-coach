@@ -67,7 +67,7 @@
 - [x] Documentação `docs/TRAINING.md` e decisões D-017 a D-021
 - [x] Mais temas táticos (2026-12-19): mate em 2, espeto, ataque descoberto (xeque duplo), desvio e sacrifício, verificados com Stockfish
 - [x] Temas táticos restantes (2026-12-19): atração, sobrecarga, eliminação da defesa, táticas defensivas (empate por afogamento), redes de mate e xeques descobertos, verificados com Stockfish real
-- [ ] Treino de aberturas (“qual o próximo lance?”) e repertório pessoal
+- [x] Treino de aberturas (“qual o próximo lance?”) e repertório pessoal (2026-12-19): quiz lance a lance com repertório local por lado, tentativas e acertos; 7 testes em `test/openings.test.ts`
 - [ ] Puzzles externos (base aberta Lichess CC0)
 - [x] Soluções alternativas de primeiro lance (declaradas nos curados ou MultiPV da análise até 15 cp do melhor), mostradas no desfecho (2026-12-19)
 

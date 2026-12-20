@@ -143,6 +143,24 @@ CREATE TABLE IF NOT EXISTS training_plans (
   updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS opening_repertoire (
+  opening_id TEXT NOT NULL,
+  color TEXT NOT NULL CHECK (color IN ('w', 'b')),
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (opening_id, color)
+);
+
+CREATE TABLE IF NOT EXISTS opening_attempts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  opening_id TEXT NOT NULL,
+  color TEXT NOT NULL CHECK (color IN ('w', 'b')),
+  ply INTEGER NOT NULL,
+  expected_san TEXT NOT NULL,
+  played_san TEXT,
+  correct INTEGER NOT NULL CHECK (correct IN (0, 1)),
+  created_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_moves_game ON moves(game_id, ply);
 CREATE INDEX IF NOT EXISTS idx_games_updated ON games(updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_analyses_game ON analyses(game_id, created_at DESC);
@@ -152,6 +170,7 @@ CREATE INDEX IF NOT EXISTS idx_puzzles_category ON puzzles(category);
 CREATE INDEX IF NOT EXISTS idx_puzzle_progress_due ON puzzle_progress(due_at);
 CREATE INDEX IF NOT EXISTS idx_puzzle_attempts_puzzle ON puzzle_attempts(puzzle_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_chat_messages_conversation ON chat_messages(conversation_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_opening_attempts ON opening_attempts(opening_id, color, created_at DESC);
 `;
 
 /** Migrações simples para bancos criados antes de alguma coluna nova. */

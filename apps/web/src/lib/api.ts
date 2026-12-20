@@ -368,6 +368,49 @@ export interface TrainingLibrary {
   lessons: TrainingLesson[];
 }
 
+export type OpeningColor = 'w' | 'b';
+
+export interface OpeningStats {
+  attempts: number;
+  correct: number;
+  accuracy: number | null;
+}
+
+export interface OpeningRepertoireItem extends OpeningStats {
+  openingId: string;
+  name: string;
+  family: TrainingOpening['family'];
+  color: OpeningColor;
+  steps: number;
+  selected: boolean;
+}
+
+export interface OpeningRepertoireOverview {
+  items: OpeningRepertoireItem[];
+  totals: OpeningStats & { selected: number };
+}
+
+export interface OpeningQuizPrompt {
+  openingId: string;
+  name: string;
+  color: OpeningColor;
+  ply: number;
+  step: number;
+  totalSteps: number;
+  fen: string;
+  lastMoveUci: string | null;
+  prompt: string;
+}
+
+export interface OpeningQuizMoveResponse {
+  correct: boolean;
+  expected: string;
+  played: string;
+  completed: boolean;
+  next: OpeningQuizPrompt | null;
+  stats: OpeningStats;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -850,6 +893,21 @@ export const api = {
       ...json(timeMs !== undefined ? { timeMs } : {}),
     }),
   trainingLibrary: () => request<TrainingLibrary>('/api/training/library'),
+  openingRepertoire: () => request<OpeningRepertoireOverview>('/api/training/openings/repertoire'),
+  setOpeningRepertoire: (openingId: string, color: OpeningColor, selected: boolean) =>
+    request<OpeningRepertoireOverview>(
+      `/api/training/openings/${encodeURIComponent(openingId)}/repertoire`,
+      { method: 'PUT', ...json({ color, selected }) },
+    ),
+  openingQuizStart: (openingId: string, color: OpeningColor) =>
+    request<OpeningQuizPrompt>(
+      `/api/training/openings/${encodeURIComponent(openingId)}/quiz?color=${color}`,
+    ),
+  openingQuizMove: (openingId: string, color: OpeningColor, ply: number, san: string) =>
+    request<OpeningQuizMoveResponse>(
+      `/api/training/openings/${encodeURIComponent(openingId)}/quiz/move`,
+      { method: 'POST', ...json({ color, ply, san }) },
+    ),
   chatConversations: () => request<ChatConversationSummary[]>('/api/coach/chat/conversations'),
   createChatConversation: (input: { title?: string; gameId?: string } = {}) =>
     request<ChatConversationDetail>('/api/coach/chat/conversations', {

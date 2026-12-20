@@ -10,6 +10,7 @@ import {
 } from '../../lib/api';
 import { LessonsTab } from './LessonsTab';
 import { OpeningsTab } from './OpeningsTab';
+import { OpeningTrainer } from './OpeningTrainer';
 import { PuzzleTrainer } from './PuzzleTrainer';
 
 type Tab = 'praticar' | 'aberturas' | 'fundamentos';
@@ -25,6 +26,7 @@ function percent(value: number | null): string {
 
 export function TrainingPage() {
   const [tab, setTab] = useState<Tab>('praticar');
+  const [openingMode, setOpeningMode] = useState<'estudar' | 'treinar'>('estudar');
   const [overview, setOverview] = useState<TrainingOverview | null>(null);
   const [library, setLibrary] = useState<TrainingLibrary | null>(null);
   const [queue, setQueue] = useState<TrainingPuzzle[] | null>(null);
@@ -341,7 +343,33 @@ export function TrainingPage() {
         </div>
       )}
 
-      {tab === 'aberturas' && library && <OpeningsTab openings={library.openings} />}
+      {tab === 'aberturas' && library && (
+        <div className="space-y-5">
+          <div
+            className="flex flex-wrap items-center gap-2"
+            role="group"
+            aria-label="Modo de aberturas"
+          >
+            <FilterChip
+              active={openingMode === 'estudar'}
+              onClick={() => setOpeningMode('estudar')}
+            >
+              Estudar
+            </FilterChip>
+            <FilterChip
+              active={openingMode === 'treinar'}
+              onClick={() => setOpeningMode('treinar')}
+            >
+              Praticar repertório
+            </FilterChip>
+          </div>
+          {openingMode === 'estudar' ? (
+            <OpeningsTab openings={library.openings} />
+          ) : (
+            <OpeningTrainer openings={library.openings} />
+          )}
+        </div>
+      )}
       {tab === 'fundamentos' && library && <LessonsTab lessons={library.lessons} />}
     </div>
   );

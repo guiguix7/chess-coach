@@ -38,7 +38,9 @@ e treino com exercícios gerados dos seus próprios erros.
   espeto, ataque descoberto, desvio, sacrifício, atração, sobrecarga, eliminação da defesa, tática
   defensiva com empate por afogamento, rede de mate, xeque descoberto e finais), soluções
   alternativas aceitas quando verificadas, repetição espaçada 1/3/7/14/30 dias, biblioteca de 8
-  aberturas e 12 lições de estratégia/finais com tabuleiro navegável.
+  aberturas e 12 lições de estratégia/finais com tabuleiro navegável, treino de aberturas
+  ("qual é o próximo lance?") com repertório pessoal por lado (brancas/pretas), tentativas e
+  acertos persistidos localmente.
 - **Estatísticas e evolução** (`/stats`): resumo legado (partidas por cor/nível, resultados,
   análise, treino, atividade e linha do tempo) e painel com filtro de período (7/30/90 dias,
   6 meses, 1 ano, todo o histórico ou personalizado): rating interno de jogos e rating de treino
@@ -175,8 +177,9 @@ npm run build
 - `test/metrics.test.ts`, `test/analysis.test.ts`: classificação, precisão e análise completa real.
 - `test/contract.test.ts`, `test/coach.test.ts`, `test/coach.real.test.ts`: contrato, cache,
   retry, fallback e prova real com Ollama (`OLLAMA_REAL_TEST=1`, opt-in).
-- `test/training-content.test.ts`, `test/training.test.ts`: conteúdo curado verificado no
-  Stockfish (incluindo alternativas nos novos temas) e fluxo de treino ponta a ponta.
+- `test/training-content.test.ts`, `test/training.test.ts`, `test/openings.test.ts`:
+  conteúdo curado verificado no Stockfish (incluindo alternativas nos novos temas), fluxo de treino
+  ponta a ponta e repertório/quiz das 8 aberturas nos dois lados.
 - `test/chat.test.ts`, `test/stats.test.ts`: chat com Ollama simulado (contexto, histórico,
   streaming NDJSON, cancelamento/falha no meio, CRUD) e estatísticas reais sobre banco
   vazio/preenchido.
@@ -197,7 +200,8 @@ npm run build
   foram confirmados em partidas curtas. Níveis 1500–2800 não se separaram em 2 jogos de 40–60
   lances; ver `docs/BOT-LEVELS.md`.
 - Banco de táticas curado tem 17 exercícios cobrindo 15 temas (14 táticos + finais); ainda faltam
-  treino de memorização de aberturas, repertório pessoal e puzzles externos (Lichess CC0).
+  puzzles externos (Lichess CC0). O quiz de aberturas cobre apenas a linha principal curada das 8
+  aberturas, sem ramificações nem avaliação Stockfish da escolha de repertório.
 - Exercícios aceitam como alternativa apenas o primeiro lance declarado ou derivado do MultiPV da
   análise (até 15 cp do melhor); outras soluções que também ganham ainda contam como erro.
 - Classificação e precisão são heurísticas próprias documentadas; não são métricas oficiais.
@@ -221,7 +225,7 @@ npm run build
 - `docs/PHASE-0-REPORT.md` — diagnóstico do manual e plano por fases
 - `docs/ANALYSIS.md` — metodologia de classificação e precisão
 - `docs/COACH.md` — integração com o Ollama e contrato das explicações
-- `docs/TRAINING.md` — treino, repetição espaçada e biblioteca
+- `docs/TRAINING.md` — treino, repetição espaçada, biblioteca e repertório de aberturas
 - `docs/STATS.md` — estatísticas e evolução da Fase 5 (endpoints, ratings, radar, relatório, plano e limites)
 - `docs/BOT-LEVELS.md` — níveis do bot, calibração prática e limites
 - `docs/CODE-REVIEW.md` — revisão de código e defeitos corrigidos
