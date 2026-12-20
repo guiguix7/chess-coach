@@ -164,3 +164,33 @@
 **Próximo passo exato**
 - Prioridade 2 (coach/treino): streaming do chat, temas táticos restantes (atração, sobrecarga, eliminação da defesa, táticas defensivas, redes de mate, xeques descobertos), repertório pessoal de aberturas e modo raciocínio; depois Fase 6 (relógio e tempo por lance, configurações/perfil, posição personalizada, modos de jogo, perfis de adversário, acessibilidade) e Fase 7.
 
+## 2026-12-19 — Streaming do chat do treinador e seis temas táticos restantes
+
+**Feito**
+- **Streaming NDJSON do chat** (`ai/ollama.ts`, `services/chat.ts`, `routes/coach.ts`, `web/lib/api.ts`, `CoachChatPage.tsx`): `POST /api/coach/chat/conversations/:id/messages/stream` valida antes do hijack (400/404/503 continuam respostas HTTP normais), chama `streamChatWithOllama` (`stream: true`), emite `{type:'delta'|'done'|'error'}` e persiste a resposta completa ao final. Cancelar a conexão aborta o `AbortController` no servidor e remove a mensagem pendente; falha no meio do stream também faz rollback da mensagem/título. O cliente (`sendChatMessageStream`/`streamChatMessage`) mostra os deltas no balão com cursor, troca **Enviar** por **Parar** (aborta e devolve o texto ao campo com aviso) e limpa o stream ao trocar de conversa/desmontar. O endpoint antigo sem streaming permanece.
+- **6 temas táticos restantes** curados e verificados (`training/content.ts`, `training/puzzles.ts`, `web/lib/api.ts`, `InsightsPanel.tsx`): `atracao` (Atração), `sobrecarga` (Sobrecarga), `eliminacao-defesa` (Eliminação da defesa), `defensivas` (Táticas defensivas), `redes-mate` (Redes de mate) e `xeques-descobertos` (Xeques descobertos). Banco curado passa a 17 exercícios em 15 categorias (14 táticas + finais):
+  - `atracao-rainha-b8`: `Qxb8+ Kxb8 Rd8#`;
+  - `sobrecarga-dama-b6`: `Qxb6 Qxb6 Re8#` (explicação registra que a melhor defesa preta evita capturar com xeques e perde a torre, ~+1,9 no Stockfish);
+  - `eliminacao-defesa-bispo`: `Qxd8+ Bxd8 Re8#`;
+  - `defensiva-estalque-dama`: `Qh3+ Kxh3`, 2 plies terminando em lance preto e empate por afogamento (teste verifica `isStalemate()` e não mate);
+  - `rede-mate-dama-bispo`: `Qxf7+ Kh8 Bxg7#`;
+  - `descoberto-cavalo-f6`: `Nf6+ Kc7 Nxe8+ Kc8`.
+  Cada exercício tem primeiro lance = `bestmove` do Stockfish real (profundidade 14, 700 ms) e linha legal em `chess.js`; candidatos ambíguos/reprovados no Stockfish ficaram fora.
+- **Docs**: `docs/COACH.md` (endpoint, streaming, Parar, rollback, 9 testes), `docs/TRAINING.md` (15 temas, 17 exercícios, descrição dos novos), `README.md` (chat com streaming, treino, limitações), `TASKS.md` (streaming do chat e temas táticos marcados; treino de aberturas/repertório e Lichess seguem pendentes), `DECISIONS.md` (D-033 streaming NDJSON; D-034 temas táticos).
+
+**Verificação**
+- `npm run typecheck` (server + web): verde.
+- `npm run build`: verde (web 514,17 kB / 150,94 kB gzip; CSS 36,79 kB).
+- Testes direcionados: `test/training-content.test.ts` (4, inclui afogamento), `test/training.test.ts` (13), `test/chat.test.ts` (9, inclui streaming com deltas + persistência, falha no meio com rollback e validação 400 vazia/>2000 sem chamar o Ollama) → 3 arquivos, 26 testes verdes, 3,21 s.
+- Suíte completa do servidor: **15 arquivos verdes + 1 arquivo opt-in pulado; 127 testes verdes + 3 pulados; 44,66 s**.
+- QA no navegador real (build em 127.0.0.1:3001, servidor reiniciado): `/training` exibiu os chips dos novos temas; filtro **Táticas defensivas** carregou o exercício de afogamento; largura 390×844 com `scrollWidth` 380 (sem overflow). `/coach` com Ollama real (`gemma3:4b`): primeira pergunta levou ~21 s e foi persistida com resposta em português; segunda respondeu rápido; terceira pergunta longa foi cancelada com **Parar** — o texto voltou ao campo, a mensagem pendente saiu da conversa, o aviso "Resposta cancelada. A mensagem voltou para o campo." apareceu e a conversa manteve as 4 mensagens anteriores. Conversa de QA removida via API (lista vazia).
+
+**Limitações registradas**
+- `sobrecarga-dama-b6`: a linha da solução é ilustrativa; a melhor defesa preta não recaptura em b6 e joga xeques, perdendo a torre (~+1,9) — a explicação deixa isso explícito.
+- `defensiva-estalque-dama`: solução curta de 2 plies que termina em empate por afogamento, não em mate.
+- Ollama local (`gemma3:4b`) tem qualidade pedagógica variável e a primeira resposta do chat leva ~21 s (inclui carga do modelo); sem geração em lote de explicações, sem treino de memorização de aberturas/repertório pessoal e sem medição de alucinações em 100 posições.
+- Níveis 1500–2800 dos bots continuam sem separação medida; amostra real no banco segue pequena (3 partidas, 1 análise).
+
+**Próximo passo exato**
+- Prioridade 2 restante: treino de aberturas ("qual o próximo lance?") e repertório pessoal; modo raciocínio no treino; geração em lote das explicações com barra de progresso; melhorias de pedagogia/memória do coach; medir alucinações em 100 posições; separar níveis 1500–2800 dos bots; depois Fase 6 (relógio/tempo por lance, configurações/perfil, marcar casas/desfazer/dica/posição personalizada, coach ao vivo/partida cega, perfis adversário, acessibilidade/mobile) e Fase 7 (E2E/CI/segurança/cross-platform/backup/auditoria final).
+

@@ -226,3 +226,17 @@ Registro de decisões técnicas. Cada decisão tem contexto, escolha e consequê
 **Contexto:** recomendar treino com base em evidências reais e motivar sem pontos, ranking ou punição.
 **Decisão:** `GET /api/training/adaptive` prioriza categoria de treino com ≥ 2 tentativas e acerto < 75% (menor acerto), depois radar mais fraco mapeado para categoria, depois `mate-em-1`; se a categoria escolhida não tiver puzzles, cai para `mate-em-1` com `due:false` e explica a troca no motivo. `services/achievements.ts` deriva 8 conquistas all-time (partidas, análises, acertos, temas, relatórios, marcos de volume) e 4 metas semanais opcionais (2 partidas, 1 análise, 5 exercícios, 1 relatório) dos dados até `now`, com avisos de que não há pontos, ranking, recompensa artificial, punição ou perda de progresso. Ambos são calculados sob demanda, sem tabelas próprias.
 **Consequência:** conquistas não têm notificação nem data de desbloqueio; metas são um retrato da semana corrente em UTC. UI `/training` carrega os recomendados; `/stats` mostra conquistas e metas com barras acessíveis.
+
+## D-033 — Streaming NDJSON do chat do treinador com cancelamento
+
+**Data:** 2026-12-19
+**Contexto:** o chat livre só respondia depois de o Ollama terminar (25–102 s nesta máquina), sem feedback progressivo nem cancelamento.
+**Decisão:** `POST /api/coach/chat/conversations/:id/messages/stream` mantém o mesmo schema/validações antes do hijack e abre NDJSON (`delta`, `done`, `error`). O servidor chama `streamChatWithOllama` (`stream: true`, lê NDJSON do Ollama, trata erro no meio) e persiste a resposta completa via `persistAssistantReply`; fechamento da conexão aborta o `AbortController` (408/erro no stream) e remove a mensagem pendente. No cliente, `sendChatMessageStream` lê os eventos incrementalmente; `CoachChatPage` mostra os deltas com cursor, oferece **Parar** (aborta e devolve o texto ao campo) e limpa o stream ao trocar de conversa/desmontar. O endpoint antigo sem streaming permanece.
+**Consequência:** feedback imediato e cancelamento real; `gemma3:4b` continua lento para gerar o texto completo. 9 testes simulados em `test/chat.test.ts`; QA real no navegador registrado em `PROGRESS.md`.
+
+## D-034 — Temas táticos restantes curados e verificados com Stockfish
+
+**Data:** 2026-12-19
+**Contexto:** o banco curado cobria 9 temas; faltavam seis temas do manual.
+**Decisão:** adicionar às categorias `'atracao'`, `'sobrecarga'`, `'eliminacao-defesa'`, `'defensivas'`, `'redes-mate'` e `'xeques-descobertos'` (enum da API incluso) e um exercício curado por tema, todos com primeiro lance = `bestmove` do Stockfish (profundidade 14, 700 ms) e linha legal em `chess.js`: `atracao-rainha-b8` (`Qxb8+ Kxb8 Rd8#`), `sobrecarga-dama-b6` (`Qxb6 Qxb6 Re8#`, com a explicação registrando que a melhor defesa preta evita capturar e perde material — ~+1,9), `eliminacao-defesa-bispo` (`Qxd8+ Bxd8 Re8#`), `defensiva-estalque-dama` (`Qh3+ Kxh3`, 2 plies terminando em lance preto e empate por afogamento), `rede-mate-dama-bispo` (`Qxf7+ Kh8 Bxg7#`) e `descoberto-cavalo-f6` (`Nf6+ Kc7 Nxe8+ Kc8`). O fluxo `final: true` já reenvia a linha quando a solução termina em resposta do adversário; a UI sinônimo `solved` cobre o empate. `training-content.test.ts` ganhou cobertura dos 15 temas e asserção de stalemate (não mate) do exercício defensivo.
+**Consequência:** 17 exercícios curados; candidatos reprovados/ambíguos no Stockfish continuam fora. Treino de aberturas/repertório pessoal segue pendente.

@@ -92,6 +92,12 @@ const CATEGORY_NAMES: Record<TrainingCategory, string> = {
   'ataque-descoberto': 'Ataque descoberto',
   desvio: 'Desvio',
   sacrificio: 'Sacrifício',
+  atracao: 'Atração',
+  sobrecarga: 'Sobrecarga',
+  'eliminacao-defesa': 'Eliminação da defesa',
+  defensivas: 'Táticas defensivas',
+  'redes-mate': 'Redes de mate',
+  'xeques-descobertos': 'Xeques descobertos',
   final: 'Final',
   'erro-proprio': 'Erro próprio',
 };

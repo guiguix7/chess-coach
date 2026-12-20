@@ -30,13 +30,15 @@ e treino com exercícios gerados dos seus próprios erros.
   retry com correção, cancelamento e fallback quando o Ollama está fora do ar.
 - **Chat com o treinador** (`/coach`): conversas salvas, com partida opcional anexada; o modelo
   recebe os lances e a última análise do Stockfish da partida (precisão, erros, momentos
-  críticos) e responde em texto livre, sem inventar lances. Sem Ollama, avisa e não deixa
+  críticos) e responde em texto livre, sem inventar lances. A resposta aparece em streaming NDJSON
+  com botão **Parar** (cancela e devolve o texto ao campo). Sem Ollama, avisa e não deixa
   mensagem pendente.
 - **Treinar**: exercícios gerados dos erros das suas análises (com alternativas do MultiPV até
-  15 cp do melhor), banco curado verificado (11 exercícios: mates em 1 e 2, garfo, cravada,
-  espeto, ataque descoberto, desvio, sacrifício, finais), soluções alternativas aceitas quando
-  verificadas, repetição espaçada 1/3/7/14/30 dias, biblioteca de 8 aberturas e 12 lições de
-  estratégia/finais com tabuleiro navegável.
+  15 cp do melhor), banco curado verificado (17 exercícios: mates em 1 e 2, garfo, cravada,
+  espeto, ataque descoberto, desvio, sacrifício, atração, sobrecarga, eliminação da defesa, tática
+  defensiva com empate por afogamento, rede de mate, xeque descoberto e finais), soluções
+  alternativas aceitas quando verificadas, repetição espaçada 1/3/7/14/30 dias, biblioteca de 8
+  aberturas e 12 lições de estratégia/finais com tabuleiro navegável.
 - **Estatísticas e evolução** (`/stats`): resumo legado (partidas por cor/nível, resultados,
   análise, treino, atividade e linha do tempo) e painel com filtro de período (7/30/90 dias,
   6 meses, 1 ano, todo o histórico ou personalizado): rating interno de jogos e rating de treino
@@ -62,8 +64,9 @@ Fluxo de um lance: UI valida localmente → `POST /api/games/:id/moves` → serv
 replay completo (chess.js) → persiste. Análise: `POST /api/games/:id/analysis` → Stockfish UCI
 (MultiPV, profundidade/tempo) → classificação e relatório → erros do jogador viram exercícios.
 Coach: `POST /api/analyses/:id/explain` → pacote de fatos JSON → Ollama `/api/chat` com schema →
-validação de contrato e de SAN → cache. Chat: `POST /api/coach/chat/conversations/:id/messages` →
-contexto da partida/análise + histórico → Ollama `/api/chat` sem schema → mensagem salva.
+validação de contrato e de SAN → cache. Chat: `POST /api/coach/chat/conversations/:id/messages` (ou
+`/messages/stream` em NDJSON) → contexto da partida/análise + histórico → Ollama `/api/chat` →
+mensagem salva.
 Estatísticas: `GET /api/stats/overview` agrega jogos, análises e treino; `GET /api/stats/insights`
 calcula ratings, radar, estilo, tendências, conquistas e metas; `/api/stats/plan*` persiste o plano
 semanal; `/api/training/adaptive` recomenda exercícios; `/api/analyses/:id/report` gera e devolve o
@@ -175,7 +178,8 @@ npm run build
 - `test/training-content.test.ts`, `test/training.test.ts`: conteúdo curado verificado no
   Stockfish (incluindo alternativas nos novos temas) e fluxo de treino ponta a ponta.
 - `test/chat.test.ts`, `test/stats.test.ts`: chat com Ollama simulado (contexto, histórico,
-  falhas, CRUD) e estatísticas reais sobre banco vazio/preenchido.
+  streaming NDJSON, cancelamento/falha no meio, CRUD) e estatísticas reais sobre banco
+  vazio/preenchido.
 - `test/insights.test.ts`, `test/report.test.ts`: Glicko-2, radar/estilo/tendências, plano semanal,
   treino adaptativo, conquistas/metas, relatório determinístico e narrativa Ollama simulada
   (sucesso, cache, `force`, rejeição de números/SAN fora dos fatos e nova tentativa).
@@ -187,14 +191,13 @@ npm run build
 ## Limitações conhecidas
 
 - Ollama: só `gemma3:4b` disponível localmente; textos ainda variam em qualidade pedagógica; o
-  chat livre existe mas não tem streaming (resposta de 25 s no smoke do chat e 65–102 s nas
-  explicações por lance nesta máquina) nem geração em lote de explicações.
+  chat livre tem streaming com cancelamento, mas resposta ainda leva o tempo do modelo local
+  (65–102 s nas explicações por lance nesta máquina) e não há geração em lote de explicações.
 - Elo dos bots: os números 400–2800 são rótulos de dificuldade; só 1200 > 800 e 1500 > 1200
   foram confirmados em partidas curtas. Níveis 1500–2800 não se separaram em 2 jogos de 40–60
   lances; ver `docs/BOT-LEVELS.md`.
-- Banco de táticas curado tem 11 exercícios em 8 temas táticos + finais; ainda faltam atração,
-  sobrecarga, eliminação da defesa, táticas defensivas, redes de mate e xeques descobertos, além
-  de treino de memorização de aberturas e repertório pessoal.
+- Banco de táticas curado tem 17 exercícios cobrindo 15 temas (14 táticos + finais); ainda faltam
+  treino de memorização de aberturas, repertório pessoal e puzzles externos (Lichess CC0).
 - Exercícios aceitam como alternativa apenas o primeiro lance declarado ou derivado do MultiPV da
   análise (até 15 cp do melhor); outras soluções que também ganham ainda contam como erro.
 - Classificação e precisão são heurísticas próprias documentadas; não são métricas oficiais.

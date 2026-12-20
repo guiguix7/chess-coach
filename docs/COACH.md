@@ -32,6 +32,7 @@ maiores e melhores em português/JSON (ex.: `qwen2.5:7b`) podem ser instalados c
 | `GET /api/coach/chat/conversations/:id` | Conversa com todas as mensagens em ordem |
 | `DELETE /api/coach/chat/conversations/:id` | Apaga conversa e mensagens (204) |
 | `POST /api/coach/chat/conversations/:id/messages` `{content}` | Envia mensagem (1–2000 caracteres), grava a resposta do Ollama e devolve a conversa atualizada |
+| `POST /api/coach/chat/conversations/:id/messages/stream` `{content}` | Mesma validação, mas devolve NDJSON em streaming (`delta`/`done`/`error`) e persiste a resposta ao final |
 
 Validações: `ply` inteiro ≥ 1 dentro do total de lances; corpo sem campos extras; análise
 inexistente → 404; análise ainda não concluída → 409; Ollama fora/modelo ausente → 503;
@@ -115,8 +116,8 @@ system prompt (o pacote de fatos continua puro JSON). Respostas inválidas nunca
 - A meta do manual de medir alucinações em 100 posições avaliadas manualmente ainda não foi
   executada; o que está garantido por teste é a rejeição de JSON inválido, classificação divergente
   e lances fora dos fatos.
-- O chat livre existe (seção 8), mas **sem streaming** e **sem geração em lote** das explicações de
-  todos os lances; a explicação é gerada sob demanda por lance e cacheada.
+- O chat livre existe (seção 8) com streaming NDJSON e cancelamento; **sem geração em lote** das
+  explicações de todos os lances (a explicação é gerada sob demanda por lance e cacheada).
 - O cache é por `(análise, ply, modelo)` — refazer a análise com outros parâmetros gera nova
   explicação, mesmo que a posição seja a mesma.
 - A validação de lances citados cobre notação SAN; descrições em linguagem natural (ex.: “ameaça
@@ -147,11 +148,20 @@ com o modelo local sobre uma partida sua.
   **removida** e a conversa não fica com mensagem pendente. O título “Nova conversa” vira o início
   (60 caracteres) da primeira mensagem enviada com sucesso.
 - **UI**: lista de conversas com exclusão, criação com seletor opcional de partida (últimas 20),
-  balões de mensagem, aviso “Treinador pensando… (Ollama local pode levar até ~1 min)”, campo
-  restaurado em caso de erro.
-- **Testes** (`test/chat.test.ts`, Ollama simulado): 6 testes — CRUD/validações, contexto com
+  balões de mensagem; enquanto o Ollama gera, os deltas aparecem no balão em streaming com cursor e
+  botão **Parar** (aborta a requisição e devolve o texto ao campo). Campo restaurado em caso de erro.
+- **Streaming (NDJSON)**: `POST /api/coach/chat/conversations/:id/messages/stream` usa o mesmo
+  schema e as mesmas validações antes de abrir o stream (400/404/503 são respostas HTTP normais) e
+  chama `streamChatWithOllama` (`stream: true` no Ollama). Eventos: `{type:'delta',content}`,
+  `{type:'done',conversation}` e `{type:'error',error}`. O cliente (`api.sendChatMessageStream` /
+  `streamChatMessage`) lê os eventos incrementalmente; o servidor persiste a resposta completa ao
+  final e associa um `AbortController` ao fechamento da conexão (cancelar → 408/erro no stream).
+  Falha no meio do stream emite `error` e remove a mensagem pendente, mantendo o título anterior.
+  O endpoint antigo sem streaming continua disponível.
+- **Testes** (`test/chat.test.ts`, Ollama simulado): 9 testes — CRUD/validações, contexto com
   partida + análise real, contexto sem partida, mensagens inválidas sem chamar o modelo, falha
-  500/offline sem mensagem pendente, exclusão.
+  500/offline sem mensagem pendente, exclusão, streaming com deltas + `done` persistido, falha no
+  meio do stream com rollback e validação 400 (vazia/>2000) sem chamar o Ollama.
 - **Smoke real** (2026-12-19): conversa criada na UI com a partida real analisada (0-1, nível 800),
   pergunta "Em uma frase, qual foi meu pior lance nesta partida?" respondida por `gemma3:4b` em
   ~25 s: "O seu pior lance foi o 19. d4, que resultou em uma perda de 553 pontos de

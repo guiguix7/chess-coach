@@ -8,6 +8,7 @@ import {
   getConversation,
   listConversations,
   sendChatMessage,
+  streamChatMessage,
 } from '../services/chat.js';
 import { explainMove, getStoredExplanation } from '../services/coach.js';
 
@@ -142,6 +143,63 @@ export function registerCoachRoutes(app: FastifyInstance, db: Db): void {
           throw new AppError(408, 'Geração de resposta cancelada.');
         }
         throw error;
+      }
+    },
+  );
+
+  app.post<{ Params: { id: string }; Body: ChatMessageBody }>(
+    '/api/coach/chat/conversations/:id/messages/stream',
+    {
+      schema: {
+        params: CHAT_PARAMS,
+        body: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['content'],
+          properties: { content: { type: 'string', minLength: 1, maxLength: 2000 } },
+        },
+      },
+    },
+    async (request, reply) => {
+      const controller = new AbortController();
+      let streaming = false;
+      reply.raw.on('close', () => {
+        if (!reply.raw.writableEnded) controller.abort();
+      });
+      const writeEvent = (event: unknown) => {
+        if (!reply.raw.writableEnded) reply.raw.write(`${JSON.stringify(event)}\n`);
+      };
+      try {
+        const detail = await streamChatMessage(db, request.params.id, request.body.content, {
+          signal: controller.signal,
+          onReady: () => {
+            streaming = true;
+            reply.hijack();
+            reply.raw.writeHead(200, {
+              'Content-Type': 'application/x-ndjson; charset=utf-8',
+              'Cache-Control': 'no-cache, no-transform',
+              'X-Accel-Buffering': 'no',
+            });
+          },
+          onDelta: (content) => writeEvent({ type: 'delta', content }),
+        });
+        writeEvent({ type: 'done', conversation: detail });
+        reply.raw.end();
+      } catch (error) {
+        const message =
+          error instanceof AppError
+            ? error.statusCode === 408
+              ? 'Geração de resposta cancelada.'
+              : error.message
+            : 'Erro inesperado ao gerar resposta.';
+        if (!streaming) {
+          if (error instanceof AppError && error.statusCode === 408) {
+            throw new AppError(408, 'Geração de resposta cancelada.');
+          }
+          throw error;
+        }
+        writeEvent({ type: 'error', error: message });
+        reply.raw.end();
       }
     },
   );

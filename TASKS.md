@@ -38,7 +38,7 @@
 - [ ] Variantes jogáveis na UI de análise (alternativas exibidas; sem tabuleiro de exploração próprio)
 - [ ] Revisão visual/UX do relatório com o coach (pendente de validação com usuários)
 
-## Fase 3 — Coach Ollama (backend concluído; chat e lote pendentes)
+## Fase 3 — Coach Ollama (backend concluído; lote pendente)
 
 - [x] Cliente Ollama local (status/modelos, timeout, cancelamento, erros)
 - [x] Pacote de fatos do lance em JSON (FEN, SAN/UCI, avaliações, melhor lance, alternativas, linhas, fase, nível, fatos-chave determinísticos)
@@ -49,7 +49,7 @@
 - [x] UI do painel do treinador integrada à análise (CoachPanel com fallback visual e cancelamento)
 - [x] Tela de histórico com importação/exportação PGN e exclusão
 - [x] Chat livre do treinador sem streaming (2026-12-19): histórico de conversas no SQLite, contexto de partida + última análise, exclusão, tratamento de falha do Ollama
-- [ ] Streaming das respostas do chat
+- [x] Streaming das respostas do chat (2026-12-19): rota `/messages/stream` em NDJSON, deltas no balão, botão Parar/cancelamento, rollback em falha no meio; 9 testes em `test/chat.test.ts`
 - [ ] Geração em lote das explicações com barra de progresso (hoje é sob demanda por lance)
 - [ ] Medir taxa de alucinações em 100 posições com o modelo padrão (meta do manual) — quando houver modelo maior ou GPU
 
@@ -58,7 +58,7 @@
 - [x] Tabelas `puzzles`, `puzzle_progress`, `puzzle_attempts`
 - [x] Exercícios gerados dos erros próprios ao concluir a análise (dedupe, vínculo com partida/análise/ply, sync no boot)
 - [x] Repetição espaçada 1/3/7/14/30 dias (nível 0–5; erro zera e volta em 1 dia)
-- [x] Banco curado: 11 exercícios em 8 temas táticos + finais — verificados com Stockfish real + chess.js (atualizado em 2026-12-19)
+- [x] Banco curado: 17 exercícios em 14 temas táticos + finais — verificados com Stockfish real + chess.js (atualizado em 2026-12-19)
 - [x] Biblioteca: 8 aberturas (ideias, planos, erros, armadilhas) e 12 lições (8 estratégia + 4 finais)
 - [x] API: overview, listagem sem solução, resolução por sequência SAN, desistência, biblioteca (com validação por schema)
 - [x] UI `/training`: Praticar (estatísticas, filtros, tabuleiro, dica, tentar de novo, próxima revisão), Aberturas (tabuleiro navegável + armadilha), Fundamentos
@@ -66,7 +66,7 @@
 - [x] Smoke no navegador com dados de teste removidos ao final
 - [x] Documentação `docs/TRAINING.md` e decisões D-017 a D-021
 - [x] Mais temas táticos (2026-12-19): mate em 2, espeto, ataque descoberto (xeque duplo), desvio e sacrifício, verificados com Stockfish
-- [ ] Temas táticos restantes: atração, sobrecarga, eliminação da defesa, táticas defensivas, redes de mate, xeques descobertos
+- [x] Temas táticos restantes (2026-12-19): atração, sobrecarga, eliminação da defesa, táticas defensivas (empate por afogamento), redes de mate e xeques descobertos, verificados com Stockfish real
 - [ ] Treino de aberturas (“qual o próximo lance?”) e repertório pessoal
 - [ ] Puzzles externos (base aberta Lichess CC0)
 - [x] Soluções alternativas de primeiro lance (declaradas nos curados ou MultiPV da análise até 15 cp do melhor), mostradas no desfecho (2026-12-19)

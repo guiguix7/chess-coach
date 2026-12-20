@@ -72,14 +72,20 @@ describe('treinamento: biblioteca e exercícios curados', () => {
     const categories = body.categories.map((item: { category: string }) => item.category).sort();
     expect(categories).toEqual([
       'ataque-descoberto',
+      'atracao',
       'cravada',
+      'defensivas',
       'desvio',
+      'eliminacao-defesa',
       'espeto',
       'final',
       'garfo',
       'mate-em-1',
       'mate-em-2',
+      'redes-mate',
       'sacrificio',
+      'sobrecarga',
+      'xeques-descobertos',
     ]);
   });
 

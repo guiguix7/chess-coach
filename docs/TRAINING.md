@@ -9,7 +9,7 @@ sem dados fictícios: todo progresso vem das tentativas registradas no banco SQL
 | Fonte (`source`) | Origem | Categoria |
 |---|---|---|
 | `own-error` | Erros do jogador em análises concluídas do Stockfish | `erro-proprio` ("Seus erros") |
-| `curated` | Banco curado e verificado por teste | `mate-em-1`, `mate-em-2`, `garfo`, `cravada`, `espeto`, `ataque-descoberto`, `desvio`, `sacrificio`, `final` |
+| `curated` | Banco curado e verificado por teste | `mate-em-1`, `mate-em-2`, `garfo`, `cravada`, `espeto`, `ataque-descoberto`, `desvio`, `sacrificio`, `final`, `atracao`, `sobrecarga`, `eliminacao-defesa`, `defensivas`, `redes-mate`, `xeques-descobertos` |
 
 ### 1.1 Exercícios dos próprios erros
 
@@ -38,12 +38,18 @@ Em `src/training/content.ts`. O teste `test/training-content.test.ts` garante, c
 - o primeiro lance da solução é exatamente o `bestmove` do Stockfish (profundidade 14, até 700 ms);
 - as `alternatives` declaradas são SAN legais no FEN, diferentes do primeiro lance, sem repetição
   e no máximo 3;
-- os 9 temas táticos/estratégicos (os 8 táticos + finais) têm pelo menos um exercício.
+- os 15 temas táticos/estratégicos (14 táticos + finais) têm pelo menos um exercício;
+- o exercício defensivo termina em afogamento (stalemate) e não em xeque-mate.
 
-Exercícios atuais (11): 2 mates em um, 1 mate em dois, 1 garfo, 1 cravada, 1 espeto, 1 ataque
+Exercícios atuais (17): 2 mates em um, 1 mate em dois, 1 garfo, 1 cravada, 1 espeto, 1 ataque
 descoberto (xeque duplo), 1 desvio, 1 sacrifício de dama (mate afogado), 2 finais (oposição em rei
-e peão; peão passado apoiado por torre com alternativa `Rc2`). Cada exercício aceita, além da
-linha principal, as `alternatives` declaradas como primeiro lance (acerto imediato).
+e peão; peão passado apoiado por torre com alternativa `Rc2`), 1 atração (sacrifício de dama para
+`Rd8#`), 1 sobrecarga (dama presa entre defender torre e casa de mate; a explicação registra que a
+melhor defesa preta não captura a dama e perde material), 1 eliminação da defesa (bispo defensor
+recaptura e libera `Re8#`), 1 tática defensiva (dama sacrificada para forçar afogamento — a linha
+tem 2 plies e termina em lance preto, fechando via `final: true`), 1 rede de mate (dama, bispo e
+cavalo) e 1 xeque descoberto (cavalo descobre a torre e ataca a dama). Cada exercício aceita, além
+da linha principal, as `alternatives` declaradas como primeiro lance (acerto imediato).
 
 ## 2. Resolução de um exercício
 
@@ -122,11 +128,11 @@ resposta a entrada inválida.
 
 ## 6. Limitações conhecidas e próximos passos
 
-- **Categorias táticas**: 8 temas táticos + finais têm exercícios curados (mate em 1 e em 2,
-  garfo, cravada, espeto, ataque descoberto, desvio, sacrifício, finais). Temas do manual ainda
-  sem banco próprio: atração, sobrecarga, eliminação da defesa, táticas defensivas, redes de mate
-  e xeques descobertos (o xeque duplo por ataque descoberto já está coberto). Candidatos
-  reprovados nas medições com Stockfish não foram incluídos.
+- **Categorias táticas**: os 15 temas (14 táticos + finais) têm exercícios curados verificados
+  com Stockfish real: mate em 1 e em 2, garfo, cravada, espeto, ataque descoberto, desvio,
+  sacrifício, atração, sobrecarga, eliminação da defesa, táticas defensivas, redes de mate,
+  xeques descobertos e finais. Candidatos reprovados nas medições com Stockfish não foram
+  incluídos; o tema defensivo tem linha curta (empate por afogamento, sem mate).
 - **Alternativas**: só o primeiro lance pode ser alternativo, e só quando declarado no exercício
   curado ou derivado do MultiPV da análise (até 15 cp do melhor, até 3). Linhas alternativas mais
   longas ou alternativas que não apareceram no MultiPV não são consideradas; nesses casos um

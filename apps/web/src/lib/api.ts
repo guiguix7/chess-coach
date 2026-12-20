@@ -259,6 +259,12 @@ export type TrainingCategory =
   | 'ataque-descoberto'
   | 'desvio'
   | 'sacrificio'
+  | 'atracao'
+  | 'sobrecarga'
+  | 'eliminacao-defesa'
+  | 'defensivas'
+  | 'redes-mate'
+  | 'xeques-descobertos'
   | 'final'
   | 'erro-proprio';
 export type PuzzleSource = 'own-error' | 'curated';
@@ -704,6 +710,86 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 const json = (body: unknown): RequestInit => ({ body: JSON.stringify(body) });
 
+async function streamChatMessage(
+  id: string,
+  content: string,
+  handlers: { onDelta: (delta: string) => void; signal?: AbortSignal },
+): Promise<ChatConversationDetail> {
+  let response: Response;
+  try {
+    response = await fetch(`/api/coach/chat/conversations/${encodeURIComponent(id)}/messages/stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content }),
+      ...(handlers.signal ? { signal: handlers.signal } : {}),
+    });
+  } catch (error) {
+    if (handlers.signal?.aborted || (error instanceof Error && error.name === 'AbortError')) {
+      throw new ApiError(408, 'Solicitação cancelada.');
+    }
+    throw new ApiError(0, 'Não foi possível conectar ao servidor local. Verifique se ele está em execução.');
+  }
+  if (!response.ok) {
+    let message = `Falha na requisição (HTTP ${response.status}).`;
+    try {
+      const data: unknown = await response.json();
+      if (data && typeof data === 'object' && 'error' in data && typeof data.error === 'string') {
+        message = data.error;
+      }
+    } catch {
+      // Corpo de erro não-JSON: mantém a mensagem padrão.
+    }
+    throw new ApiError(response.status, message);
+  }
+  const reader = response.body?.getReader();
+  if (!reader) throw new ApiError(502, 'O servidor não enviou o corpo do streaming.');
+
+  const state: { detail: ChatConversationDetail | null; error: string | null } = {
+    detail: null,
+    error: null,
+  };
+  const handleLine = (line: string) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    let event: { type?: string; content?: string; error?: string; conversation?: ChatConversationDetail };
+    try {
+      event = JSON.parse(trimmed) as typeof event;
+    } catch {
+      throw new ApiError(502, 'Evento de streaming inválido do servidor.');
+    }
+    if (event.type === 'delta' && typeof event.content === 'string') handlers.onDelta(event.content);
+    else if (event.type === 'done' && event.conversation) state.detail = event.conversation;
+    else if (event.type === 'error') state.error = event.error ?? 'Erro ao gerar resposta.';
+  };
+
+  const decoder = new TextDecoder();
+  let buffer = '';
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let newline = buffer.indexOf('\n');
+      while (newline >= 0) {
+        handleLine(buffer.slice(0, newline));
+        buffer = buffer.slice(newline + 1);
+        newline = buffer.indexOf('\n');
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) handleLine(buffer);
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    if (handlers.signal?.aborted || (error instanceof Error && error.name === 'AbortError')) {
+      throw new ApiError(408, 'Solicitação cancelada.');
+    }
+    throw new ApiError(502, 'A conexão com o streaming foi interrompida.');
+  }
+  if (state.error) throw new ApiError(state.error.includes('cancelada') ? 408 : 502, state.error);
+  if (!state.detail) throw new ApiError(502, 'O streaming terminou sem a resposta completa.');
+  return state.detail;
+}
+
 export const api = {
   health: () => request<Health>('/api/health'),
   createGame: (input: { playerColor: PlayerColor; engineLevel: number }) =>
@@ -780,6 +866,12 @@ export const api = {
       ...json({ content }),
       ...(signal ? { signal } : {}),
     }),
+  sendChatMessageStream: (
+    id: string,
+    content: string,
+    onDelta: (delta: string) => void,
+    signal?: AbortSignal,
+  ) => streamChatMessage(id, content, { onDelta, ...(signal ? { signal } : {}) }),
   statsOverview: () => request<StatsOverview>('/api/stats/overview'),
   statsInsights: (params: { from?: string; to?: string } = {}) => {
     const query = new URLSearchParams();
