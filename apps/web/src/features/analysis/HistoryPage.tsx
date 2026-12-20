@@ -266,7 +266,7 @@ export function HistoryPage() {
                 className="btn btn-primary w-full"
                 disabled={importing || pgn.trim().length === 0}
               >
-                {importing ? 'Importando…' : 'Importar e analisar'}
+                {importing ? 'Importando…' : 'Importar partida'}
               </button>
             </form>
           </div>
