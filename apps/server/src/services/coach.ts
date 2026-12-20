@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { MoveClass } from '../analysis/metrics.js';
 import type { CoachExplanation } from '../coach/contract.js';
 import { CoachContractError, buildExplanationSchema, parseCoachExplanation } from '../coach/contract.js';
 import { buildExplanationPrompt, citableLancesFor } from '../coach/prompt.js';
@@ -185,4 +186,213 @@ export function getStoredExplanation(db: Db, analysisId: string, ply: number): E
     throw new AppError(500, 'A explicação armazenada está inválida. Gere novamente.');
   }
   return { analysisId, ply, model: row.model, cached: true, explanation, generatedAt: row.created_at };
+}
+
+export type BatchExplanationItemStatus = 'pending' | 'generated' | 'cached' | 'failed';
+export type BatchExplanationJobStatus = 'running' | 'done' | 'cancelled' | 'failed';
+
+export interface BatchExplanationItem {
+  ply: number;
+  san: string;
+  classification: MoveClass;
+  status: BatchExplanationItemStatus;
+  error: string | null;
+}
+
+export interface BatchExplanationJob {
+  id: string;
+  analysisId: string;
+  status: BatchExplanationJobStatus;
+  total: number;
+  processed: number;
+  generated: number;
+  cached: number;
+  failed: number;
+  currentPly: number | null;
+  startedAt: string;
+  finishedAt: string | null;
+  error: string | null;
+  items: BatchExplanationItem[];
+}
+
+interface BatchEntry {
+  job: BatchExplanationJob;
+  controller: AbortController;
+}
+
+// Jobs ficam só na memória do processo: reiniciar o servidor perde o progresso, mas não o cache já salvo.
+const batchJobs = new Map<string, BatchEntry>();
+const BATCH_HISTORY_LIMIT = 20;
+
+const BATCH_PRIORITY: Record<MoveClass, number> = {
+  'decisive-blunder': 0,
+  blunder: 1,
+  mistake: 2,
+  inaccuracy: 3,
+  acceptable: 4,
+  'very-good': 5,
+  good: 6,
+  excellent: 7,
+  best: 8,
+};
+
+function snapshotBatchJob(job: BatchExplanationJob): BatchExplanationJob {
+  return { ...job, items: job.items.map((item) => ({ ...item })) };
+}
+
+function pruneBatchJobs(): void {
+  if (batchJobs.size < BATCH_HISTORY_LIMIT) return;
+  for (const [id, entry] of batchJobs) {
+    if (batchJobs.size < BATCH_HISTORY_LIMIT) break;
+    if (entry.job.status !== 'running') batchJobs.delete(id);
+  }
+}
+
+async function runBatchExplanationJob(db: Db, entry: BatchEntry, force: boolean): Promise<void> {
+  const { job, controller } = entry;
+  for (const item of job.items) {
+    if (controller.signal.aborted) return;
+    job.currentPly = item.ply;
+    try {
+      const result = await explainMove(db, job.analysisId, item.ply, {
+        force,
+        signal: controller.signal,
+      });
+      item.status = result.cached ? 'cached' : 'generated';
+      if (result.cached) job.cached += 1;
+      else job.generated += 1;
+      job.processed += 1;
+      if (controller.signal.aborted) return;
+    } catch (error) {
+      const cancelled =
+        controller.signal.aborted || (error instanceof AppError && error.statusCode === 408);
+      if (item.status === 'pending') {
+        item.status = 'failed';
+        item.error = cancelled
+          ? 'Geração em lote cancelada.'
+          : error instanceof Error
+            ? error.message
+            : 'Erro inesperado ao gerar explicação.';
+        job.failed += 1;
+        job.processed += 1;
+      }
+      job.currentPly = null;
+      if (cancelled) {
+        if (job.status === 'running') {
+          job.status = 'cancelled';
+          job.error = 'Geração em lote cancelada.';
+          job.finishedAt = nowIso();
+        }
+      } else {
+        job.status = 'failed';
+        job.error = item.error;
+        job.finishedAt = nowIso();
+      }
+      return;
+    }
+  }
+  if (job.status === 'running') {
+    job.status = 'done';
+    job.currentPly = null;
+    job.finishedAt = nowIso();
+  }
+}
+
+export function startBatchExplanations(
+  db: Db,
+  analysisId: string,
+  options: { plies?: number[]; force?: boolean } = {},
+): BatchExplanationJob {
+  const { report } = loadAnalysisForCoach(db, analysisId);
+  for (const entry of batchJobs.values()) {
+    if (entry.job.analysisId === analysisId && entry.job.status === 'running') {
+      throw new AppError(409, 'Já existe uma geração em lote em andamento para esta análise.');
+    }
+  }
+
+  let moves: MoveAnalysis[];
+  if (options.plies !== undefined) {
+    if (!Array.isArray(options.plies) || options.plies.length === 0) {
+      throw new AppError(400, 'Selecione ao menos um lance.');
+    }
+    const wanted = new Set<number>();
+    for (const ply of options.plies) {
+      validatePly(ply, report);
+      wanted.add(ply);
+    }
+    moves = report.moves.filter((move) => wanted.has(move.ply));
+  } else {
+    moves = report.moves;
+  }
+
+  const items: BatchExplanationItem[] = moves
+    .map((move) => ({
+      ply: move.ply,
+      san: move.san,
+      classification: move.classification,
+      status: 'pending' as const,
+      error: null,
+    }))
+    .sort((a, b) => BATCH_PRIORITY[a.classification] - BATCH_PRIORITY[b.classification] || a.ply - b.ply);
+
+  pruneBatchJobs();
+  const job: BatchExplanationJob = {
+    id: randomUUID(),
+    analysisId,
+    status: 'running',
+    total: items.length,
+    processed: 0,
+    generated: 0,
+    cached: 0,
+    failed: 0,
+    currentPly: null,
+    startedAt: nowIso(),
+    finishedAt: null,
+    error: null,
+    items,
+  };
+  const entry: BatchEntry = { job, controller: new AbortController() };
+  batchJobs.set(job.id, entry);
+  void runBatchExplanationJob(db, entry, Boolean(options.force));
+  return snapshotBatchJob(job);
+}
+
+export function getBatchJob(jobId: string): BatchExplanationJob {
+  const entry = batchJobs.get(jobId);
+  if (!entry) throw new AppError(404, 'Geração em lote não encontrada.');
+  return snapshotBatchJob(entry.job);
+}
+
+export function getLatestBatchJob(db: Db, analysisId: string): BatchExplanationJob | null {
+  loadAnalysisForCoach(db, analysisId);
+  let latest: BatchExplanationJob | null = null;
+  for (const entry of batchJobs.values()) {
+    if (entry.job.analysisId !== analysisId) continue;
+    if (!latest || entry.job.startedAt >= latest.startedAt) latest = entry.job;
+  }
+  return latest ? snapshotBatchJob(latest) : null;
+}
+
+export function cancelBatchJob(jobId: string): BatchExplanationJob {
+  const entry = batchJobs.get(jobId);
+  if (!entry) throw new AppError(404, 'Geração em lote não encontrada.');
+  const { job, controller } = entry;
+  if (job.status === 'running') {
+    const current =
+      job.currentPly !== null
+        ? job.items.find((item) => item.ply === job.currentPly)
+        : undefined;
+    if (current && current.status === 'pending') {
+      current.status = 'failed';
+      current.error = 'Geração em lote cancelada.';
+      job.failed += 1;
+      job.processed += 1;
+    }
+    job.status = 'cancelled';
+    job.error = 'Geração em lote cancelada.';
+    job.currentPly = null;
+    job.finishedAt = nowIso();
+    controller.abort();
+  }
+  return snapshotBatchJob(job);
 }

@@ -233,6 +233,33 @@ export interface ExplainResult {
   generatedAt: string;
 }
 
+export type BatchExplanationItemStatus = 'pending' | 'generated' | 'cached' | 'failed';
+export type BatchExplanationJobStatus = 'running' | 'done' | 'cancelled' | 'failed';
+
+export interface BatchExplanationItem {
+  ply: number;
+  san: string;
+  classification: MoveClass;
+  status: BatchExplanationItemStatus;
+  error: string | null;
+}
+
+export interface BatchExplanationJob {
+  id: string;
+  analysisId: string;
+  status: BatchExplanationJobStatus;
+  total: number;
+  processed: number;
+  generated: number;
+  cached: number;
+  failed: number;
+  currentPly: number | null;
+  startedAt: string;
+  finishedAt: string | null;
+  error: string | null;
+  items: BatchExplanationItem[];
+}
+
 export interface OllamaModelInfo {
   name: string;
   sizeBytes: number;
@@ -869,6 +896,33 @@ export const api = {
   getExplanation: (analysisId: string, ply: number) =>
     request<ExplainResult>(
       `/api/analyses/${encodeURIComponent(analysisId)}/explain/${ply}`,
+    ),
+  startExplanationsBatch: (
+    analysisId: string,
+    options: { force?: boolean; plies?: number[] } = {},
+  ) =>
+    request<BatchExplanationJob>(
+      `/api/analyses/${encodeURIComponent(analysisId)}/explanations/batch`,
+      {
+        method: 'POST',
+        ...json({
+          ...(options.force ? { force: true } : {}),
+          ...(options.plies ? { plies: options.plies } : {}),
+        }),
+      },
+    ),
+  getLatestExplanationsBatch: async (analysisId: string) =>
+    (
+      await request<{ job: BatchExplanationJob | null }>(
+        `/api/analyses/${encodeURIComponent(analysisId)}/explanations/batch`,
+      )
+    ).job,
+  getExplanationsBatch: (jobId: string) =>
+    request<BatchExplanationJob>(`/api/coach/explanations/batch/${encodeURIComponent(jobId)}`),
+  cancelExplanationsBatch: (jobId: string) =>
+    request<BatchExplanationJob>(
+      `/api/coach/explanations/batch/${encodeURIComponent(jobId)}/cancel`,
+      { method: 'POST', ...json({}) },
     ),
   trainingOverview: () => request<TrainingOverview>('/api/training/overview'),
   trainingPuzzles: (

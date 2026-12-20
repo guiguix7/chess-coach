@@ -10,7 +10,14 @@ import {
   sendChatMessage,
   streamChatMessage,
 } from '../services/chat.js';
-import { explainMove, getStoredExplanation } from '../services/coach.js';
+import {
+  cancelBatchJob,
+  explainMove,
+  getBatchJob,
+  getLatestBatchJob,
+  getStoredExplanation,
+  startBatchExplanations,
+} from '../services/coach.js';
 
 const ANALYSIS_PARAMS = {
   type: 'object',
@@ -222,5 +229,52 @@ export function registerCoachRoutes(app: FastifyInstance, db: Db): void {
       const ply = Number(request.params.ply);
       return getStoredExplanation(db, request.params.id, ply);
     },
+  );
+
+  app.post<{ Params: { id: string }; Body: { force?: boolean; plies?: number[] } }>(
+    '/api/analyses/:id/explanations/batch',
+    {
+      schema: {
+        params: ANALYSIS_PARAMS,
+        body: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            force: { type: 'boolean' },
+            plies: {
+              type: 'array',
+              minItems: 1,
+              maxItems: 1000,
+              items: { type: 'integer', minimum: 1, maximum: 1000 },
+            },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const job = startBatchExplanations(db, request.params.id, {
+        force: request.body?.force,
+        plies: request.body?.plies,
+      });
+      return reply.code(202).send(job);
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/api/analyses/:id/explanations/batch',
+    { schema: { params: ANALYSIS_PARAMS } },
+    async (request) => ({ job: getLatestBatchJob(db, request.params.id) }),
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/api/coach/explanations/batch/:id',
+    { schema: { params: CHAT_PARAMS } },
+    async (request) => getBatchJob(request.params.id),
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/coach/explanations/batch/:id/cancel',
+    { schema: { params: CHAT_PARAMS } },
+    async (request) => cancelBatchJob(request.params.id),
   );
 }

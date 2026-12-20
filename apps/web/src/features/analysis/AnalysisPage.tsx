@@ -13,6 +13,7 @@ import { Board } from '../play/Board';
 import { colorLabel, RESULT_REASON_LABEL } from '../play/labels';
 import { getTheme, loadThemeId } from '../play/themes';
 import { AnalysisMoveList } from './AnalysisMoveList';
+import { BatchExplanationsPanel } from './BatchExplanationsPanel';
 import { CoachPanel } from './CoachPanel';
 import { ReportPanel } from './ReportPanel';
 import { EvalGraph } from './EvalGraph';
@@ -531,6 +532,8 @@ export function AnalysisPage() {
           </div>
 
           {report && analysis?.id && <ReportPanel analysisId={analysis.id} />}
+
+          {report && analysis?.id && <BatchExplanationsPanel analysisId={analysis.id} />}
 
           <CoachPanel analysisId={report ? analysis?.id ?? null : null} move={currentMove} coachStatus={coachStatus} />
         </aside>

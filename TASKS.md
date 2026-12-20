@@ -50,7 +50,7 @@
 - [x] Tela de histórico com importação/exportação PGN e exclusão
 - [x] Chat livre do treinador sem streaming (2026-12-19): histórico de conversas no SQLite, contexto de partida + última análise, exclusão, tratamento de falha do Ollama
 - [x] Streaming das respostas do chat (2026-12-19): rota `/messages/stream` em NDJSON, deltas no balão, botão Parar/cancelamento, rollback em falha no meio; 9 testes em `test/chat.test.ts`
-- [ ] Geração em lote das explicações com barra de progresso (hoje é sob demanda por lance)
+- [x] Geração em lote das explicações com barra de progresso (2026-12-20): job assíncrono em memória com prioridade para erros/imprecisões, polling 1 s, cancelamento, repetição usando cache, `force`, barra `role="progressbar"`, 4 testes em `test/coach-batch.test.ts`
 - [ ] Medir taxa de alucinações em 100 posições com o modelo padrão (meta do manual) — quando houver modelo maior ou GPU
 
 ## Fase 4 — Treinamento (concluída; evolução do banco pendente)

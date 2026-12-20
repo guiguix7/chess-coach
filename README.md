@@ -27,7 +27,9 @@ e treino com exercícios gerados dos seus próprios erros.
   gráfico de expectativa de vitória clicável, momentos críticos, histórico e importação de PGN.
 - **Treinador (Ollama local)**: explicação pedagógica estruturada por lance (JSON validado,
   todo lance citado conferido contra os fatos do Stockfish), cache por análise/lance/modelo,
-  retry com correção, cancelamento e fallback quando o Ollama está fora do ar.
+  retry com correção, cancelamento e fallback quando o Ollama está fora do ar. Geração **em lote**
+  na tela de análise com barra de progresso, prioridade para erros e imprecisões, cancelamento,
+  repetição aproveitando o cache e botão para refazer forçado.
 - **Chat com o treinador** (`/coach`): conversas salvas, com partida opcional anexada; o modelo
   recebe os lances e a última análise do Stockfish da partida (precisão, erros, momentos
   críticos) e responde em texto livre, sem inventar lances. A resposta aparece em streaming NDJSON
@@ -175,8 +177,9 @@ npm run build
 - `test/perft.test.ts`: perft em 5 posições (inclui Kiwipete e en passant).
 - `test/games.test.ts`, `test/api.test.ts`, `test/engine.test.ts`: regras, PGN, API e UCI real.
 - `test/metrics.test.ts`, `test/analysis.test.ts`: classificação, precisão e análise completa real.
-- `test/contract.test.ts`, `test/coach.test.ts`, `test/coach.real.test.ts`: contrato, cache,
-  retry, fallback e prova real com Ollama (`OLLAMA_REAL_TEST=1`, opt-in).
+- `test/contract.test.ts`, `test/coach.test.ts`, `test/coach-batch.test.ts`,
+  `test/coach.real.test.ts`: contrato, cache, retry, fallback, lote (prioridade, cache, conflito
+  409, cancelamento e falha) e prova real com Ollama (`OLLAMA_REAL_TEST=1`, opt-in).
 - `test/training-content.test.ts`, `test/training.test.ts`, `test/openings.test.ts`:
   conteúdo curado verificado no Stockfish (incluindo alternativas nos novos temas), fluxo de treino
   ponta a ponta e repertório/quiz das 8 aberturas nos dois lados.
@@ -194,8 +197,11 @@ npm run build
 ## Limitações conhecidas
 
 - Ollama: só `gemma3:4b` disponível localmente; textos ainda variam em qualidade pedagógica; o
-  chat livre tem streaming com cancelamento, mas resposta ainda leva o tempo do modelo local
-  (65–102 s nas explicações por lance nesta máquina) e não há geração em lote de explicações.
+  chat livre e o lote de explicações têm streaming/progresso com cancelamento, mas cada resposta
+  ainda leva o tempo do modelo local (65–102 s nas explicações por lance nesta máquina; uma
+  execução real do lote levou ~106 s no primeiro lance). O lote é sequencial, gera todos os lances
+  da análise e seu progresso fica na memória do servidor (reiniciar perde o job; o cache em SQLite
+  permanece e evita refazer o que já terminou).
 - Elo dos bots: os números 400–2800 são rótulos de dificuldade; só 1200 > 800 e 1500 > 1200
   foram confirmados em partidas curtas. Níveis 1500–2800 não se separaram em 2 jogos de 40–60
   lances; ver `docs/BOT-LEVELS.md`.
