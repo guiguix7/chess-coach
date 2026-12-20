@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   api,
+  ApiError,
   type ChatConversationDetail,
   type ChatConversationSummary,
   type Game,
@@ -33,9 +34,11 @@ export function CoachChatPage() {
   const [sending, setSending] = useState(false);
   const [starting, setStarting] = useState(false);
   const [pendingText, setPendingText] = useState<string | null>(null);
+  const [streamingText, setStreamingText] = useState('');
   const [notice, setNotice] = useState<Notice>(null);
   const [loading, setLoading] = useState(true);
   const endRef = useRef<HTMLDivElement | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   const loadConversations = useCallback(async () => {
     const list = await api.chatConversations();
@@ -46,6 +49,7 @@ export function CoachChatPage() {
   const openConversation = useCallback(async (id: string) => {
     setActiveId(id);
     setPendingText(null);
+    setStreamingText('');
     setNotice(null);
     try {
       setDetail(await api.getChatConversation(id));
@@ -78,7 +82,9 @@ export function CoachChatPage() {
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end' });
-  }, [detail, pendingText]);
+  }, [detail, pendingText, streamingText]);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   const startConversation = async () => {
     if (starting) return;
@@ -109,17 +115,33 @@ export function CoachChatPage() {
     setSending(true);
     setNotice(null);
     setPendingText(content);
+    setStreamingText('');
     setInput('');
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
-      const updated = await api.sendChatMessage(activeId, content);
+      const updated = await api.sendChatMessageStream(
+        activeId,
+        content,
+        (delta) => setStreamingText((current) => current + delta),
+        controller.signal,
+      );
       setDetail(updated);
       setPendingText(null);
+      setStreamingText('');
       await loadConversations();
     } catch (error) {
+      const aborted = controller.signal.aborted || (error instanceof ApiError && error.status === 408);
       setPendingText(null);
+      setStreamingText('');
       setInput(content);
-      setNotice({ type: 'error', text: messageOf(error) });
+      setNotice(
+        aborted
+          ? { type: 'info', text: 'Resposta cancelada. A mensagem voltou para o campo.' }
+          : { type: 'error', text: messageOf(error) },
+      );
     } finally {
+      abortRef.current = null;
       setSending(false);
     }
   };
@@ -305,8 +327,23 @@ export function CoachChatPage() {
                       </p>
                       {pendingText}
                     </div>
-                    <div className="max-w-[92%] rounded-2xl border border-ink-700 bg-ink-900/70 px-3.5 py-2.5 text-sm text-sage-300">
-                      Treinador pensando… (Ollama local pode levar até ~1 min)
+                    <div className="max-w-[92%] rounded-2xl border border-ink-700 bg-ink-900/70 px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-sage-100">
+                      <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-sage-500">
+                        Treinador
+                      </p>
+                      {streamingText ? (
+                        <>
+                          {streamingText}
+                          <span className="ml-0.5 inline-block animate-pulse text-amber-400" aria-hidden="true">
+                            ▍
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-sage-400">
+                          Treinador pensando… (a resposta aparece em streaming; o Ollama local pode
+                          levar até ~1 min)
+                        </span>
+                      )}
                     </div>
                   </>
                 )}
@@ -340,12 +377,22 @@ export function CoachChatPage() {
                     }}
                     disabled={sending}
                   />
-                  <button type="submit" className="btn btn-primary" disabled={sending || input.trim().length === 0}>
-                    {sending ? 'Enviando…' : 'Enviar'}
-                  </button>
+                  {sending ? (
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => abortRef.current?.abort()}
+                    >
+                      Parar
+                    </button>
+                  ) : (
+                    <button type="submit" className="btn btn-primary" disabled={input.trim().length === 0}>
+                      Enviar
+                    </button>
+                  )}
                 </div>
                 <p className="mt-1 text-[11px] text-sage-500">
-                  Enter envia · Shift+Enter quebra linha · {input.length}/2000
+                  Enter envia · Shift+Enter quebra linha · resposta em streaming · {input.length}/2000
                 </p>
               </form>
             </>

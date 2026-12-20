@@ -136,3 +136,105 @@
 **Próximo passo exato**
 - Fase 5: rating próprio e de treino, evolução semanal/mensal com filtros e radar de habilidades a partir dos dados já agregados por `stats.ts`; depois relatório pós-partida (Ollama + fatos), plano semanal e conquistas.
 
+## 2026-12-19 — Fase 5 concluída: rating Glicko-2, radar, relatório pós-partida, plano, conquistas e treino adaptativo
+
+**Feito**
+- **Rating interno (Glicko-2)** (`analytics/glicko2.ts`, `services/insights.ts`): rating de jogos com oponente = `engine_level` (RD 80 calibrado / 350 não calibrado) e rating de treino separado (alvo `800 + 300 × (dificuldade − 1)`, RD 100), ambos com RD, intervalo, confiança, provisório e histórico; `current` corta em `to` do período consultado e `history` filtra `[from, to]`.
+- **Radar de 9 dimensões** (tática, cálculo, abertura, estratégia/meio-jogo, finais, defesa, ataque, conversão, gestão de tempo), com janela anterior de igual duração, delta só com os dois lados, observações, método e confiança; tática usa taxa de acerto dos exercícios nas duas janelas quando há treino em qualquer uma (fonte consistente; janela sem tentativas = amostra insuficiente) e só cai para lances táticos sem treino. Gestão de tempo é proporção de lances registrados entre 0,5 e 60 s (proxy; jogos reais ainda sem tempo até o relógio da Fase 6).
+- **Estilo e tendências**: 6 traços observados (não personalidade); gráficos SVG de rating de jogos, rating de treino, precisão por partida, V/E/D acumulados, erros por fase, treino por semana e tabela por categoria; filtros 7/30/90 dias, 6 meses, 1 ano, todo o histórico e personalizado (datas civis).
+- **Relatório pós-partida persistido** (`game_reports`, `services/reports.ts`, `ReportPanel` na análise): fatos e pedagogia determinísticos do Stockfish sempre disponíveis; Ollama local opcional em 4 blocos JSON validados (SAN só dos fatos, sem dígitos fora de SAN, até 2 tentativas com correção), cache estável para `generated`, retry para determinístico salvo, `force` e `aiError` com fallback `stockfish-deterministic`/`unavailable`.
+- **Plano semanal persistido** (`training_plans`, 7 atividades seg–dom, status todo/done/skipped, reorganizar) e **treino adaptativo** (`/api/training/adaptive`: categoria com pior acerto com ≥ 2 tentativas, senão radar mais fraco, fallback `mate-em-1`; motivo explica se a categoria não tinha exercícios).
+- **Conquistas e metas saudáveis** (`services/achievements.ts`): 8 marcos all-time e 4 metas opcionais da semana UTC, sem pontos, ranking, punição ou perda de progresso, com barras acessíveis.
+- **Responsividade**: navbar do `AppShell` quebra em duas linhas em telas estreitas (corrigiu overflow horizontal de 572 px em 390 px); validado em 390×844 em `/stats`, `/training`, `/analysis/:id` e `/coach` (largura 380 = viewport, sem overflow).
+- **Docs**: `docs/STATS.md` reescrito cobrindo endpoints, ratings, radar, estilo, gráficos, plano, adaptativo, relatório, conquistas e limitações.
+
+**Verificação**
+- `npm run typecheck` (server + web): verde.
+- `npm run build`: verde (web 511,41 kB / 150,13 kB gzip; CSS 36,20 kB).
+- Testes: `test/insights.test.ts` (5) e `test/report.test.ts` (2 novos: Ollama simulado com sucesso/cache/force e rejeição por número/SAN fora dos fatos com retry). Suíte completa: 123 testes verdes em 15 arquivos + 1 arquivo opt-in pulado (3 testes pulados), 60,34 s.
+- Smoke no navegador real (build em 127.0.0.1:3001): `/stats` com 3 partidas/1 análise/9 tentativas reais — gráficos, radar de 9 dimensões, 4 de 8 marcos, semana de 14 a 20/12, filtros 7/90 dias e personalizado funcionando, console limpo; `/analysis` → gerar relatório da análise real com Ollama (`gemma3:4b`) demorou ~8 min (2 tentativas de 240 s) e salvou o determinístico em `game_reports` (1 linha) com fallback; `/training` carregou o treino adaptativo e os exercícios recomendados; `/coach` e mobile sem overflow.
+
+**Limitações registradas**
+- Rating interno não é Elo oficial e herda calibração parcial dos bots (1500–2800 ainda não separados); amostra real pequena → rating provisório/RD alto.
+- Gestão de tempo é proxy e fica sem dados enquanto partidas reais não registram tempo por lance (Fase 6).
+- Relatório com Ollama pode demorar até ~2 × `OLLAMA_TIMEOUT_MS` (240 s cada) antes de cair no determinístico; valida SAN e números fora de SAN, mas não garante toda afirmação semântica do modelo (fatos Stockfish permanecem separados).
+- Conquistas/metas são derivadas a cada consulta (sem notificação/histórico de desbloqueio); plano semanal só é atualizado ao regenerar.
+- `docs/REPORT.md` pré-existente não foi alterado.
+
+**Próximo passo exato**
+- Prioridade 2 (coach/treino): streaming do chat, temas táticos restantes (atração, sobrecarga, eliminação da defesa, táticas defensivas, redes de mate, xeques descobertos), repertório pessoal de aberturas e modo raciocínio; depois Fase 6 (relógio e tempo por lance, configurações/perfil, posição personalizada, modos de jogo, perfis de adversário, acessibilidade) e Fase 7.
+
+## 2026-12-19 — Streaming do chat do treinador e seis temas táticos restantes
+
+**Feito**
+- **Streaming NDJSON do chat** (`ai/ollama.ts`, `services/chat.ts`, `routes/coach.ts`, `web/lib/api.ts`, `CoachChatPage.tsx`): `POST /api/coach/chat/conversations/:id/messages/stream` valida antes do hijack (400/404/503 continuam respostas HTTP normais), chama `streamChatWithOllama` (`stream: true`), emite `{type:'delta'|'done'|'error'}` e persiste a resposta completa ao final. Cancelar a conexão aborta o `AbortController` no servidor e remove a mensagem pendente; falha no meio do stream também faz rollback da mensagem/título. O cliente (`sendChatMessageStream`/`streamChatMessage`) mostra os deltas no balão com cursor, troca **Enviar** por **Parar** (aborta e devolve o texto ao campo com aviso) e limpa o stream ao trocar de conversa/desmontar. O endpoint antigo sem streaming permanece.
+- **6 temas táticos restantes** curados e verificados (`training/content.ts`, `training/puzzles.ts`, `web/lib/api.ts`, `InsightsPanel.tsx`): `atracao` (Atração), `sobrecarga` (Sobrecarga), `eliminacao-defesa` (Eliminação da defesa), `defensivas` (Táticas defensivas), `redes-mate` (Redes de mate) e `xeques-descobertos` (Xeques descobertos). Banco curado passa a 17 exercícios em 15 categorias (14 táticas + finais):
+  - `atracao-rainha-b8`: `Qxb8+ Kxb8 Rd8#`;
+  - `sobrecarga-dama-b6`: `Qxb6 Qxb6 Re8#` (explicação registra que a melhor defesa preta evita capturar com xeques e perde a torre, ~+1,9 no Stockfish);
+  - `eliminacao-defesa-bispo`: `Qxd8+ Bxd8 Re8#`;
+  - `defensiva-estalque-dama`: `Qh3+ Kxh3`, 2 plies terminando em lance preto e empate por afogamento (teste verifica `isStalemate()` e não mate);
+  - `rede-mate-dama-bispo`: `Qxf7+ Kh8 Bxg7#`;
+  - `descoberto-cavalo-f6`: `Nf6+ Kc7 Nxe8+ Kc8`.
+  Cada exercício tem primeiro lance = `bestmove` do Stockfish real (profundidade 14, 700 ms) e linha legal em `chess.js`; candidatos ambíguos/reprovados no Stockfish ficaram fora.
+- **Docs**: `docs/COACH.md` (endpoint, streaming, Parar, rollback, 9 testes), `docs/TRAINING.md` (15 temas, 17 exercícios, descrição dos novos), `README.md` (chat com streaming, treino, limitações), `TASKS.md` (streaming do chat e temas táticos marcados; treino de aberturas/repertório e Lichess seguem pendentes), `DECISIONS.md` (D-033 streaming NDJSON; D-034 temas táticos).
+
+**Verificação**
+- `npm run typecheck` (server + web): verde.
+- `npm run build`: verde (web 514,17 kB / 150,94 kB gzip; CSS 36,79 kB).
+- Testes direcionados: `test/training-content.test.ts` (4, inclui afogamento), `test/training.test.ts` (13), `test/chat.test.ts` (9, inclui streaming com deltas + persistência, falha no meio com rollback e validação 400 vazia/>2000 sem chamar o Ollama) → 3 arquivos, 26 testes verdes, 3,21 s.
+- Suíte completa do servidor: **15 arquivos verdes + 1 arquivo opt-in pulado; 127 testes verdes + 3 pulados; 44,66 s**.
+- QA no navegador real (build em 127.0.0.1:3001, servidor reiniciado): `/training` exibiu os chips dos novos temas; filtro **Táticas defensivas** carregou o exercício de afogamento; largura 390×844 com `scrollWidth` 380 (sem overflow). `/coach` com Ollama real (`gemma3:4b`): primeira pergunta levou ~21 s e foi persistida com resposta em português; segunda respondeu rápido; terceira pergunta longa foi cancelada com **Parar** — o texto voltou ao campo, a mensagem pendente saiu da conversa, o aviso "Resposta cancelada. A mensagem voltou para o campo." apareceu e a conversa manteve as 4 mensagens anteriores. Conversa de QA removida via API (lista vazia).
+
+**Limitações registradas**
+- `sobrecarga-dama-b6`: a linha da solução é ilustrativa; a melhor defesa preta não recaptura em b6 e joga xeques, perdendo a torre (~+1,9) — a explicação deixa isso explícito.
+- `defensiva-estalque-dama`: solução curta de 2 plies que termina em empate por afogamento, não em mate.
+- Ollama local (`gemma3:4b`) tem qualidade pedagógica variável e a primeira resposta do chat leva ~21 s (inclui carga do modelo); sem geração em lote de explicações, sem treino de memorização de aberturas/repertório pessoal e sem medição de alucinações em 100 posições.
+- Níveis 1500–2800 dos bots continuam sem separação medida; amostra real no banco segue pequena (3 partidas, 1 análise).
+
+**Próximo passo exato**
+- Prioridade 2 restante: treino de aberturas ("qual o próximo lance?") e repertório pessoal; modo raciocínio no treino; geração em lote das explicações com barra de progresso; melhorias de pedagogia/memória do coach; medir alucinações em 100 posições; separar níveis 1500–2800 dos bots; depois Fase 6 (relógio/tempo por lance, configurações/perfil, marcar casas/desfazer/dica/posição personalizada, coach ao vivo/partida cega, perfis adversário, acessibilidade/mobile) e Fase 7 (E2E/CI/segurança/cross-platform/backup/auditoria final).
+
+## 2026-12-19 — Treino de aberturas ("qual é o próximo lance?") e repertório pessoal
+
+**Feito**
+- **Banco** (`db.ts`): `opening_repertoire(opening_id, color CHECK w/b, created_at, PK(opening_id,color))`, `opening_attempts(id, opening_id, color, ply, expected_san, played_san, correct CHECK 0/1, created_at)` e índice `(opening_id, color, created_at DESC)`; sem FK por serem linhas estáticas de `OPENINGS`.
+- **Serviço e rotas** (`services/openings.ts`, `routes/training.ts`): `GET /api/training/openings/repertoire` (8 aberturas × 2 lados com `steps`, `selected`, tentativas, acertos e precisão), `PUT /api/training/openings/:id/repertoire` (`{color, selected}`; schema estrito), `GET /api/training/openings/:id/quiz?color=w|b` (primeiro ply do lado, FEN, `lastMoveUci`, passo/total, sem revelar a solução) e `POST /api/training/openings/:id/quiz/move` (`{color, ply, san}`; SAN normalizado por `chess.js`). Erro registra tentativa e devolve `expected` + mesma posição; acerto avança para o próximo ply do lado (FEN inclui a resposta do adversário) ou retorna `completed: true, next: null`. Rejeita abertura inexistente (404), cor inválida, ply fora da linha, lado errado e SAN ilegal sem registrar tentativa.
+- **UI** (`web/lib/api.ts`, novo `OpeningTrainer.tsx`, `TrainingPage.tsx`): na aba **Aberturas**, seletor **Estudar / Praticar repertório**; treino lista cada abertura com lados Brancas/Pretas, passos da linha, acertos/tentativas/precisão e botões **Adicionar/No repertório** e **Treinar**; sessão com tabuleiro (orientação pelo lado, último lance, tema, coordenadas), contador de passo, feedback acessível (alerta em erro / status em acerto), estatísticas da sessão, repetir, próxima abertura e voltar ao repertório. O repertório e as estatísticas atualizam a cada tentativa. `OpeningsTab.tsx` não foi alterado.
+- **Docs**: `docs/TRAINING.md` (§6 treino/repertório, API, limitações), `README.md`, `TASKS.md` (item marcado), `DECISIONS.md` D-035.
+
+**Verificação**
+- `npm run typecheck` (server + web): verde.
+- Testes direcionados: `test/openings.test.ts` (7), `test/training.test.ts` (13), `test/training-content.test.ts` (4) → 3 arquivos, 24 testes verdes, 4,38 s. `openings.test.ts` cobre repertório vazio (16 itens; Italiana 3 lances brancas/2 pretas), seleção/remoção/persistência, 404/400, início sem vazamento da solução, fluxo Italiana brancas com erro `d4` → `e4`/`Nf3`/`Bc4` (estatísticas 4 tentativas, 3 acertos, 75%), validações e passeio completo das 8 aberturas × 2 lados até `completed`.
+- Suíte completa do servidor: **16 arquivos verdes + 1 arquivo opt-in pulado; 134 testes verdes + 3 pulados; 45,77 s**.
+- `npm run build`: verde (web 525,78 kB / 153,37 kB gzip; CSS 37,25 kB; aviso de chunk >500 kB já existente).
+- QA no navegador real (build em 127.0.0.1:3001, servidor reiniciado): `/training` → Aberturas → **Praticar repertório** → **Adicionar** Italiana brancas (resumo passou a "1 lado escolhido"); **Praticar repertório (1)** abriu "Lance 1 de 3" com posição inicial; lance errado `d2-d4` mostrou "Não é esse: d4. Na linha, o lance é e4. Tente de novo." (sessão 0/1); `e2-e4` mostrou "Correto: e4…" e avançou com a resposta `e5` no tabuleiro (1/2, Lance 2 de 3); `g1-f3` incluiu `Nc6` (2/3); `f1-c4` concluiu com "Linha concluída", "3 de 4 tentativas corretas (75%)" e botões Voltar/Repetir. Repertório mostrou "3/4 acertos (75%)" e totais "4 tentativas registradas · 3 acertos (75%)"; após recarregar a página, seleção e estatísticas persistiram. Largura 390×844 (lista e sessão): `scrollWidth` 380, sem overflow. Console: apenas o 404 pré-existente de `/api/analyses/.../report`; nenhum erro novo. Linhas de QA removidas do banco local (`opening_attempts` 4→0, `opening_repertoire` 1→0) e API conferida zerada.
+
+**Limitações registradas**
+- O quiz cobre só a linha principal curada das 8 aberturas × 2 lados: sem ramificações fora da linha, sem importar repertório externo e sem avaliar a qualidade da linha com Stockfish; a precisão é de memorização (acertos/tentativas registradas, erros contam).
+- Repertório e tentativas ficam apenas no SQLite local; não há sincronização nem exportação.
+
+**Próximo passo exato**
+- Prioridade 2 restante: modo raciocínio no treino; melhorias de pedagogia/memória do coach; medir alucinações em 100 posições; separar níveis 1500–2800 dos bots; puzzles externos Lichess CC0; depois Fase 6 (relógio/tempo por lance, configurações/perfil, marcar casas/desfazer/dica/posição personalizada, coach ao vivo/partida cega, perfis adversário, acessibilidade/mobile) e Fase 7 (E2E/CI/segurança/cross-platform/backup/auditoria final).
+
+## 2026-12-20 — Geração em lote das explicações do treinador com barra de progresso
+
+**Feito**
+- **Serviço** (`apps/server/src/services/coach.ts`): jobs em lote em um `Map` na memória do processo (até 20 jobs, remove finalizados antigos), tipos exportados `BatchExplanationItem`, `BatchExplanationJob` e funções `startBatchExplanations(db, analysisId, {plies?, force?})`, `getBatchJob(id)`, `getLatestBatchJob(db, analysisId)`, `cancelBatchJob(id)`. Ordenação por prioridade real: `decisive-blunder` (0), `blunder`, `mistake`, `inaccuracy`, `acceptable`, `very-good`, `good`, `excellent`, `best` (8), empate por `ply`. Processamento em background chama `explainMove` com `AbortSignal`, mesmo contrato/retry/schema/cache; cada item `pending|generated|cached|failed`. Falha para o job em `failed` mantendo o cache parcial; cancelamento marca o lance atual pendente como `failed`, incrementa `processed/failed` na hora, muda para `cancelled` e aborta a chamada HTTP (sem continuar nos próximos itens).
+- **Rotas** (`apps/server/src/routes/coach.ts`): `POST /api/analyses/:id/explanations/batch` (202, body estrito `{plies?: int[1..1000], force?: bool}`), `GET /api/analyses/:id/explanations/batch` (200 `{job}` ou `{job:null}`, valida análise 404/409), `GET /api/coach/explanations/batch/:id` (404 se não existir) e `POST /api/coach/explanations/batch/:id/cancel`. Segundo lote em andamento na mesma análise → 409; `plies` vazio/fora do intervalo/campos extras → 400. O `{job:null}` evita 404 esperado no console do navegador ao abrir a análise.
+- **Cliente e UI** (`apps/web/src/lib/api.ts`, novo `features/analysis/BatchExplanationsPanel.tsx`, `AnalysisPage.tsx`): tipos `BatchExplanationItem`/`BatchExplanationJob` e métodos `startExplanationsBatch`, `getLatestExplanationsBatch` (desembrulha `{job}`), `getExplanationsBatch`, `cancelExplanationsBatch`. Painel entre `ReportPanel` e `CoachPanel`: carrega o último job ao montar, faz polling de 1 s enquanto `running` (limpa timer ao desmontar), barra `role="progressbar"` com `aria-valuemin=0`, `aria-valuemax=total`, `aria-valuenow=processed` e largura %, contagens de geradas/em cache/falhas, lance atual + classe (`CLASS_BADGE`), avisos de conclusão/cancelamento/falha com `role="status"`/`role="alert"`, botões **Gerar explicações em lote**, **Cancelar geração em lote**, **Continuar de onde parou** (sem `force`; após falha/cancelamento) e **Gerar de novo (refazer)** (`force:true`; após `done`). Textos registram a limitação do Ollama local e que o job fica na memória do servidor.
+- **Docs**: `docs/COACH.md` (endpoints, §7 e nova §9), `README.md` (recurso, testes, limitações), `TASKS.md` (linha 53 marcada), `DECISIONS.md` (D-036).
+
+**Verificação**
+- `npm run typecheck` (server + web): verde.
+- Testes direcionados: `test/coach-batch.test.ts` (4), `test/coach.test.ts`, `test/chat.test.ts` → 3 arquivos, 19 testes verdes, 10,88 s. `coach-batch.test.ts` cobre: validação 404/409/400 e `{job:null}`; lote de 7 lances com vacina de prioridade (itens na ordem esperada), 7 geradas, cache recuperado por `GET /explain/:ply`, segundo lote 100% cache sem chamada ao modelo e `force` regenerando; conflito 409 e cancelamento com 1 falha/6 pendentes; falha HTTP 500 para em 1 lance, cache preservado e retomada usa cache.
+- Suíte completa do servidor: **17 arquivos verdes + 1 arquivo opt-in pulado; 138 testes verdes + 3 pulados; 51,53 s**.
+- `npm run build`: verde (web 531,90 kB / 154,76 kB gzip; CSS 37,37 kB / 7,28 kB gzip; aviso de chunk >500 kB já existente).
+- QA real no navegador (build novo em 127.0.0.1:3001; servidor produção PID 6868): viewport 390×844 em `/analysis/c2d0c93f-feb1-4fc8-8fbc-bba6319ab747`. Estado inicial do painel, `scrollWidth` 380 sem overflow e **console 0 erros/0 avisos** após `GET .../batch` retornar 200 `{job:null}`. Clique em **Gerar explicações em lote**: job `running`, barra `aria-valuenow=0`/`aria-valuemax=60`, texto “Gerando 19. d4… Erro grave”, botão Cancelar visível e Gerar desabilitado. Em execução real com `gemma3:4b`, o primeiro lance (`19. d4`, `blunder`) foi gerado em ~106 s; o polling da UI avançou para 1 de 60 (2%, Geradas: 1) e “Gerando 20. Qd3… Erro”, o cache correspondeu a `GET /api/analyses/.../explain/37` (`200`, `cached:true`, `model:gemma3:4b`, `classificacao:blunder`). Cancelamento: UI passou a 2 de 60 (3%, Geradas: 1, Falhas: 1) com aviso e botão **Continuar de onde parou**; API do lote `{job}` com `status:'cancelled'`, `processed:1`, `failed:1`, `currentPly:null`. Em seguida o segundo disparo real foi cancelado de imediato (1 de 60, Falhas: 1) para conferir o job; a explicação de QA foi removida do banco (`coach_explanations` 1→0) e a checagem final confirmou 0 linhas. Observação: o teste de cancelamento anterior à mudança de `{job:null}` mostrou que a UI antes ficava em 0 falhas até o próximo poll; o `cancelBatchJob` passou a contabilizar o item atual na hora, e a UI final confirma 1/60 e 1 falha imediatamente.
+
+**Limitações registradas**
+- Jobs em lote vivem só na memória do processo: reiniciar o servidor perde o progresso do job (o cache em `coach_explanations` permanece e **Continuar de onde parou** refaz só o que falta). Processamento sequencial, um lote por análise e falha em um lance interrompe o lote sem retry automático.
+- Geração real com `gemma3:4b` é lenta (~106 s no primeiro lance); o lote cobre todos os lances da análise na UI (a API aceita `plies`, mas a UI ainda não oferece seleção parcial). Durante o lote o modelo local fica ocupado.
+
+**Próximo passo exato**
+- Prioridade 2 restante: modo raciocínio no treino; melhorias de pedagogia/memória do coach; medir alucinações em 100 posições; separar níveis 1500–2800 dos bots; puzzles externos Lichess CC0; depois Fase 6 e Fase 7.
+

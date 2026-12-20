@@ -153,7 +153,7 @@ export function GameScreen({ gameId }: GameScreenProps) {
       <div className="mx-auto w-full max-w-[min(100%,680px,calc(100vh_-_250px))] animate-rise">
         <PlayerStrip
           glyph="♞"
-          name="Stockfish"
+          name={game.mode === 'imported' ? 'Adversário' : 'Stockfish'}
           subtitle={opponentLabel}
           active={!finished && status.turn !== playerColor}
           activeLabel="Vez do motor"

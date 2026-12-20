@@ -6,14 +6,18 @@ import { openDatabase, type Db } from '../src/db.js';
 import { stockfish } from '../src/engine/stockfish.js';
 import { waitForAnalysisIdle } from '../src/services/analysis.js';
 
-type FakeMode = 'ok' | 'fail500';
+type FakeMode = 'ok' | 'fail500' | 'failMidStream';
 
 let db: Db;
 let app: Awaited<ReturnType<typeof buildApp>>;
 let fakeServer: Server;
 let fakeUrl = '';
 let mode: FakeMode = 'ok';
-const chatCalls: Array<{ messages: Array<{ role: string; content: string }>; format?: unknown }> = [];
+const chatCalls: Array<{
+  messages: Array<{ role: string; content: string }>;
+  format?: unknown;
+  stream?: boolean;
+}> = [];
 const savedEnv: Record<string, string | undefined> = {};
 let gameId = '';
 let analysisId = '';
@@ -62,14 +66,31 @@ beforeAll(async () => {
         const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
           messages: Array<{ role: string; content: string }>;
           format?: unknown;
+          stream?: boolean;
         };
-        chatCalls.push({ messages: body.messages, format: body.format });
+        chatCalls.push({ messages: body.messages, format: body.format, stream: body.stream });
         if (mode === 'fail500') {
           res.writeHead(500, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: 'falha simulada' }));
           return;
         }
         const lastUser = [...body.messages].reverse().find((message) => message.role === 'user');
+        if (body.stream) {
+          res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+          if (mode === 'failMidStream') {
+            res.write(`${JSON.stringify({ message: { content: 'parcial ' }, done: false })}\n`);
+            res.write(`${JSON.stringify({ error: 'falha simulada no meio' })}\n`);
+            res.end();
+            return;
+          }
+          const full = replyContent(lastUser?.content ?? '');
+          const split = Math.ceil(full.length / 2);
+          res.write(`${JSON.stringify({ message: { content: full.slice(0, split) }, done: false })}\n`);
+          res.write(`${JSON.stringify({ message: { content: full.slice(split) }, done: false })}\n`);
+          res.write(`${JSON.stringify({ message: { content: '' }, done: true })}\n`);
+          res.end();
+          return;
+        }
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ message: { content: replyContent(lastUser?.content ?? '') } }));
       });
@@ -269,6 +290,81 @@ describe('chat do treinador com Ollama local (simulado)', () => {
     ).json();
     expect(after.messages).toEqual([]);
     process.env.OLLAMA_URL = fakeUrl;
+  });
+
+  it('faz streaming em NDJSON, persiste a resposta completa e envia stream:true ao Ollama', async () => {
+    const created = await post('/api/coach/chat/conversations', {});
+    const conversationId = created.json().id;
+    const sent = await post(`/api/coach/chat/conversations/${conversationId}/messages/stream`, {
+      content: 'Como melhorar minha defesa?',
+    });
+    expect(sent.statusCode, sent.body).toBe(200);
+    expect(sent.headers['content-type']).toContain('application/x-ndjson');
+    const events = sent.body
+      .split('\n')
+      .filter((line) => line.trim().length > 0)
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    const deltas = events.filter((event) => event.type === 'delta');
+    expect(deltas.length).toBe(2);
+    expect(deltas.map((event) => event.content).join('')).toBe(
+      replyContent('Como melhorar minha defesa?'),
+    );
+    const done = events.at(-1)!;
+    expect(done.type).toBe('done');
+    const detail = done.conversation as {
+      title: string;
+      model: string;
+      messages: Array<{ role: string; content: string }>;
+    };
+    expect(detail.title).toBe('Como melhorar minha defesa?');
+    expect(detail.model).toBe('fake-model:1b');
+    expect(detail.messages.map((message) => message.role)).toEqual(['user', 'assistant']);
+    expect(detail.messages[1]!.content).toBe(replyContent('Como melhorar minha defesa?'));
+    expect(chatCalls).toHaveLength(1);
+    expect(chatCalls[0]!.stream).toBe(true);
+
+    const stored = await app.inject({
+      method: 'GET',
+      url: `/api/coach/chat/conversations/${conversationId}`,
+    });
+    expect(stored.json().messages).toHaveLength(2);
+  });
+
+  it('erro no meio do streaming envia evento de erro e remove a mensagem pendente', async () => {
+    const created = await post('/api/coach/chat/conversations', {});
+    const conversationId = created.json().id;
+    mode = 'failMidStream';
+    const sent = await post(`/api/coach/chat/conversations/${conversationId}/messages/stream`, {
+      content: 'Pergunta que falha no meio',
+    });
+    expect(sent.statusCode).toBe(200);
+    const events = sent.body
+      .split('\n')
+      .filter((line) => line.trim().length > 0)
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(events[0]).toMatchObject({ type: 'delta', content: 'parcial ' });
+    expect(events.at(-1)).toMatchObject({ type: 'error' });
+    expect(String(events.at(-1)!.error)).toContain('falha simulada no meio');
+    const detail = (
+      await app.inject({ method: 'GET', url: `/api/coach/chat/conversations/${conversationId}` })
+    ).json();
+    expect(detail.messages).toEqual([]);
+    expect(detail.title).toBe('Nova conversa');
+  });
+
+  it('streaming valida mensagens vazias ou longas antes de iniciar', async () => {
+    const created = await post('/api/coach/chat/conversations', {});
+    const conversationId = created.json().id;
+    const blank = await post(`/api/coach/chat/conversations/${conversationId}/messages/stream`, {
+      content: '   ',
+    });
+    expect(blank.statusCode).toBe(400);
+    expect(blank.json().error).toContain('Escreva uma mensagem');
+    const long = await post(`/api/coach/chat/conversations/${conversationId}/messages/stream`, {
+      content: 'a'.repeat(2001),
+    });
+    expect(long.statusCode).toBe(400);
+    expect(chatCalls).toHaveLength(0);
   });
 
   it('remove conversa e responde 404 depois', async () => {

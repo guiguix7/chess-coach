@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import type { TrainingOpening } from '../../lib/api';
 import { Board } from '../play/Board';
+import { usePlyKeys } from '../../lib/usePlyKeys';
 import { getTheme, loadThemeId } from '../play/themes';
 
 export const FAMILY_LABELS: Record<TrainingOpening['family'], string> = {
@@ -31,6 +32,15 @@ export function OpeningsTab({ openings }: OpeningsTabProps) {
   const [line, setLine] = useState<'main' | 'trap'>('main');
   const [ply, setPly] = useState(0);
   const theme = useMemo(() => getTheme(loadThemeId()), []);
+  const navRef = useRef<{ prev: () => void; next: () => void }>({
+    prev: () => undefined,
+    next: () => undefined,
+  });
+
+  usePlyKeys(
+    () => navRef.current.prev(),
+    () => navRef.current.next(),
+  );
 
   const opening = openings.find((item) => item.id === selectedId) ?? openings[0] ?? null;
   if (!opening) {
@@ -44,6 +54,11 @@ export function OpeningsTab({ openings }: OpeningsTabProps) {
   const hasTrap = Boolean(opening.trap);
   const activeLine = line === 'trap' && opening.trap ? opening.trap.moves : opening.moves;
   const safePly = Math.min(ply, activeLine.length);
+
+  navRef.current = {
+    prev: () => setPly(Math.max(0, safePly - 1)),
+    next: () => setPly(Math.min(activeLine.length, safePly + 1)),
+  };
 
   const selectOpening = (id: string) => {
     setSelectedId(id);
@@ -148,6 +163,9 @@ export function OpeningsTab({ openings }: OpeningsTabProps) {
                 Próximo ›
               </button>
             </div>
+            <p className="mt-1.5 text-center text-[11px] text-sage-500">
+              Setas ← → do teclado também navegam pelos lances.
+            </p>
 
             <ol className="mt-3 flex flex-wrap gap-1.5" aria-label="Lances da linha">
               {activeLine.map((san, index) => (

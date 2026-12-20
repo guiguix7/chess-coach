@@ -17,6 +17,12 @@ export type CuratedCategory =
   | 'ataque-descoberto'
   | 'desvio'
   | 'sacrificio'
+  | 'atracao'
+  | 'sobrecarga'
+  | 'eliminacao-defesa'
+  | 'defensivas'
+  | 'redes-mate'
+  | 'xeques-descobertos'
   | 'final';
 
 export interface CuratedPuzzle {
@@ -183,6 +189,86 @@ export const CURATED_PUZZLES: readonly CuratedPuzzle[] = [
     explanation:
       'Qg8+ entrega a dama para desviar a torre de f8. A torre precisa capturar em g8 (Kxg8 é impossível porque o bispo de c4 protege g8) e Nf7# dá mate afogado: o rei de h8 fica cercado pela própria torre em g8 e pelos peões de g7 e h7.',
     concept: 'Sacrifício de dama para mate afogado',
+  },
+  {
+    key: 'atracao-rainha-b8',
+    category: 'atracao',
+    difficulty: 3,
+    title: 'Atração do rei para a oitava linha',
+    objective:
+      'As brancas jogam. Sacrifique a dama para atrair o rei preto e dar mate com a torre.',
+    hint: 'A dama de e5 e a torre de b8 estão na mesma diagonal. O bispo de a5 controla c7, a única fuga depois do sacrifício.',
+    fen: 'kr6/pp6/8/B3Q3/8/8/8/3R2K1 w - - 0 1',
+    solution: ['Qxb8+', 'Kxb8', 'Rd8#'],
+    explanation:
+      'Qxb8+ captura a torre e entrega a dama para atrair o rei de a8 para b8. Kxb8 é forçado: o rei não tem outra casa (a7 e b7 estão ocupados pelos próprios peões) e não há outra peça para recapturar. Rd8# domina a oitava linha; o bispo de a5 controla c7, que seria a única fuga do rei em b8, e os peões de a7 e b7 fecham as demais casas.',
+    concept: 'Atração do rei para a oitava linha com sacrifício de dama',
+  },
+  {
+    key: 'sobrecarga-dama-b6',
+    category: 'sobrecarga',
+    difficulty: 3,
+    title: 'Dama sobrecarregada na oitava linha',
+    objective: 'As brancas jogam. Ganhe a torre explorando a dama sobrecarregada.',
+    hint: 'A dama de d8 é a única defensora da torre de b6 e também da casa e8. O que acontece se a torre de b6 for capturada?',
+    fen: '3q2k1/5ppp/1r6/8/8/8/5Q2/4R2K w - - 0 1',
+    solution: ['Qxb6', 'Qxb6', 'Re8#'],
+    explanation:
+      'Qxb6 captura a torre defendida pela dama de d8. A dama preta está sobrecarregada: precisa defender a torre em b6 e a casa e8, onde a torre branca ameaça mate. Na linha do exercício, se Qxb6 recapturar, Re8# domina a oitava linha e os peões de f7, g7 e h7 prendem o rei. Contra a melhor defesa as pretas ainda podem dar xeques (Qh4+), mas a torre está perdida e o Stockfish avalia a posição com cerca de +1,9 para as brancas.',
+    concept: 'Sobrecarga: dama defendendo a torre e a casa de mate',
+  },
+  {
+    key: 'eliminacao-defesa-bispo',
+    category: 'eliminacao-defesa',
+    difficulty: 3,
+    title: 'Elimine o bispo que guarda a oitava linha',
+    objective: 'As brancas jogam. Elimine a defesa e dê mate em seguida.',
+    hint: 'O bispo de c7 é a única peça que pode recapturar a dama na oitava linha. A torre de e1 espera atrás.',
+    fen: '3q2k1/2b2ppp/8/8/8/3Q4/8/4R1K1 w - - 0 1',
+    solution: ['Qxd8+', 'Bxd8', 'Re8#'],
+    explanation:
+      'Qxd8+ captura a dama preta e dá xeque na oitava linha. O bispo de c7 é o único defensor que pode recapturar: Bxd8 é forçado. Re8# domina a oitava linha; os peões de f7, g7 e h7 bloqueiam as fugas do rei em g8, e o bispo em d8 não consegue bloquear f8 nem capturar a torre.',
+    concept: 'Eliminação da defesa: captura da dama e do bispo defensor',
+  },
+  {
+    key: 'defensiva-estalque-dama',
+    category: 'defensivas',
+    difficulty: 4,
+    title: 'Sacrifício para salvar com afogamento',
+    objective: 'As brancas jogam. Salve o empate com um sacrifício de dama.',
+    hint: 'As brancas estão perdidas, mas o rei branco pode ficar sem lances legais. Procure um xeque que obrigue o rei preto a capturar a dama.',
+    fen: '8/q7/8/7Q/5pn1/6k1/5pr1/7K w - - 0 1',
+    solution: ['Qh3+', 'Kxh3'],
+    explanation:
+      'Qh3+ entrega a dama e obriga Kxh3. O rei preto passa a defender a torre de g2, e o rei branco em h1 fica sem lance legal e sem estar em xeque: g1 é atacado pela torre e pelo peão de f2, g2 está ocupado pela torre defendida pelo rei e h2 é controlado pela torre e pelo rei. É empate por afogamento (stalemate), salvando um final perdido; os outros xeques de dama avaliados pelo Stockfish dão vantagem decisiva às pretas.',
+    concept: 'Tática defensiva: sacrifício de dama para forçar o afogamento',
+  },
+  {
+    key: 'rede-mate-dama-bispo',
+    category: 'redes-mate',
+    difficulty: 3,
+    title: 'Rede de mate com dama, bispo e cavalo',
+    objective: 'As brancas jogam. Construa a rede de mate em dois lances.',
+    hint: 'Capture o peão de f7 com xeque: o cavalo de g5 protege a dama e cobre h7. Depois o bispo de c3 entra em g7 protegido pela dama.',
+    fen: '6k1/5ppp/8/6NQ/8/2B5/8/6K1 w - - 0 1',
+    solution: ['Qxf7+', 'Kh8', 'Bxg7#'],
+    explanation:
+      'Qxf7+ captura o peão e dá xeque; o cavalo de g5 protege a dama, o rei não pode ir para f8 (controlado pela dama em f7) e g7 está ocupado pelo próprio peão, então Kh8 é forçado. Bxg7# fecha a rede: o bispo captura g7 protegido pela dama em f7, o cavalo de g5 cobre h7 e a dama cobre g8, deixando o rei de h8 sem casas de fuga.',
+    concept: 'Rede de mate com dama, bispo e cavalo',
+  },
+  {
+    key: 'descoberto-cavalo-f6',
+    category: 'xeques-descobertos',
+    difficulty: 3,
+    title: 'Xeque descoberto com ataque à dama',
+    objective:
+      'As brancas jogam. Saia com o cavalo da frente da torre, descubra xeque e ataque a dama.',
+    hint: 'O cavalo de d5 tapa a torre de d1 na coluna d. Procure um salto que dê xeque descoberto e ataque a dama de e8.',
+    fen: '3kq3/8/8/3N4/8/8/8/3R2K1 w - - 0 1',
+    solution: ['Nf6+', 'Kc7', 'Nxe8+', 'Kc8'],
+    explanation:
+      'Nf6+ sai da coluna d e descobre o xeque da torre de d1 no rei de d8; ao mesmo tempo o cavalo em f6 ataca a dama de e8. O rei precisa sair do xeque (Kc7 na linha) e Nxe8+ captura a dama com xeque no rei de c7. As pretas perdem a dama, e a torre de d1 continua dominando a coluna aberta.',
+    concept: 'Xeque descoberto com ataque simultâneo à dama',
   },
 ];
 

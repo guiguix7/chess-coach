@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { chatWithOllama, getOllamaStatus } from '../ai/ollama.js';
+import { chatWithOllama, streamChatWithOllama, getOllamaStatus } from '../ai/ollama.js';
 import { MOVE_CLASS_LABELS_PT } from '../analysis/metrics.js';
 import { buildChatSystemPrompt } from '../coach/chatPrompt.js';
 import type { Db } from '../db.js';
@@ -198,12 +198,17 @@ export function buildChatContext(db: Db, gameId: string | null): string {
   return lines.join('\n');
 }
 
-export async function sendChatMessage(
-  db: Db,
-  conversationId: string,
-  rawContent: string,
-  options: { signal?: AbortSignal } = {},
-): Promise<ChatConversationDetail> {
+interface ChatTurn {
+  conversationId: string;
+  conversation: ConversationRow;
+  model: string;
+  content: string;
+  history: { role: 'user' | 'assistant'; content: string }[];
+  system: string;
+  userId: string;
+}
+
+async function prepareChatTurn(db: Db, conversationId: string, rawContent: string): Promise<ChatTurn> {
   const content = rawContent.trim();
   if (content.length === 0) throw new AppError(400, 'Escreva uma mensagem antes de enviar.');
   if (content.length > 2000) throw new AppError(400, 'Mensagem longa demais (máximo 2000 caracteres).');
@@ -235,50 +240,93 @@ export async function sendChatMessage(
     role: message.role,
     content: message.content,
   }));
-
-  const context = buildChatContext(db, conversation.game_id);
+  const system = buildChatSystemPrompt(buildChatContext(db, conversation.game_id));
   const userId = randomUUID();
-  const userAt = nowIso();
   db.prepare(
     `INSERT INTO chat_messages (id, conversation_id, role, content, model, created_at)
      VALUES (?, ?, 'user', ?, NULL, ?)`,
-  ).run(userId, conversationId, content, userAt);
+  ).run(userId, conversationId, content, nowIso());
+  return { conversationId, conversation, model, content, history, system, userId };
+}
 
+function rollbackUserMessage(db: Db, turn: ChatTurn): void {
+  db.prepare('DELETE FROM chat_messages WHERE id = ?').run(turn.userId);
+}
+
+function persistAssistantReply(db: Db, turn: ChatTurn, rawReply: string): ChatConversationDetail {
+  const reply = rawReply.trim().slice(0, 8000);
+  if (!reply) throw new AppError(502, 'O Ollama retornou uma resposta vazia.');
+  const assistantId = randomUUID();
+  const assistantAt = nowIso();
+  const title =
+    turn.conversation.title === DEFAULT_TITLE
+      ? turn.content.replace(/\s+/g, ' ').slice(0, 60)
+      : turn.conversation.title;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare(
+      `INSERT INTO chat_messages (id, conversation_id, role, content, model, created_at)
+       VALUES (?, ?, 'assistant', ?, ?, ?)`,
+    ).run(assistantId, turn.conversationId, reply, turn.model, assistantAt);
+    db.prepare(
+      'UPDATE chat_conversations SET title = ?, model = ?, updated_at = ? WHERE id = ?',
+    ).run(title, turn.model, assistantAt, turn.conversationId);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+  return getConversation(db, turn.conversationId);
+}
+
+export async function sendChatMessage(
+  db: Db,
+  conversationId: string,
+  rawContent: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<ChatConversationDetail> {
+  const turn = await prepareChatTurn(db, conversationId, rawContent);
   try {
     const response = await chatWithOllama({
-      model,
-      system: buildChatSystemPrompt(context),
-      user: content,
-      history,
+      model: turn.model,
+      system: turn.system,
+      user: turn.content,
+      history: turn.history,
       temperature: 0.4,
       maxTokens: 600,
       signal: options.signal,
     });
-    const assistantId = randomUUID();
-    const assistantAt = nowIso();
-    const reply = response.content.trim().slice(0, 8000);
-    const title =
-      conversation.title === DEFAULT_TITLE ? content.replace(/\s+/g, ' ').slice(0, 60) : conversation.title;
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      db.prepare(
-        `INSERT INTO chat_messages (id, conversation_id, role, content, model, created_at)
-         VALUES (?, ?, 'assistant', ?, ?, ?)`,
-      ).run(assistantId, conversationId, reply, model, assistantAt);
-      db.prepare(
-        'UPDATE chat_conversations SET title = ?, model = ?, updated_at = ? WHERE id = ?',
-      ).run(title, model, assistantAt, conversationId);
-      db.exec('COMMIT');
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw error;
-    }
+    return persistAssistantReply(db, turn, response.content);
   } catch (error) {
     // Falhou (Ollama fora do ar, timeout, cancelamento): remove a mensagem do usuário
     // para que ela possa ser reenviada sem duplicar o histórico.
-    db.prepare('DELETE FROM chat_messages WHERE id = ?').run(userId);
+    rollbackUserMessage(db, turn);
     throw error;
   }
+}
 
-  return getConversation(db, conversationId);
+export async function streamChatMessage(
+  db: Db,
+  conversationId: string,
+  rawContent: string,
+  options: { signal?: AbortSignal; onReady?: () => void; onDelta: (delta: string) => void },
+): Promise<ChatConversationDetail> {
+  const turn = await prepareChatTurn(db, conversationId, rawContent);
+  try {
+    options.onReady?.();
+    const response = await streamChatWithOllama({
+      model: turn.model,
+      system: turn.system,
+      user: turn.content,
+      history: turn.history,
+      temperature: 0.4,
+      maxTokens: 600,
+      signal: options.signal,
+      onDelta: options.onDelta,
+    });
+    return persistAssistantReply(db, turn, response.content);
+  } catch (error) {
+    rollbackUserMessage(db, turn);
+    throw error;
+  }
 }

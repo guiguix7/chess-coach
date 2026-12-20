@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   api,
@@ -8,11 +8,14 @@ import {
   type OllamaStatus,
 } from '../../lib/api';
 import { START_FEN } from '../../lib/chess';
+import { usePlyKeys } from '../../lib/usePlyKeys';
 import { Board } from '../play/Board';
 import { colorLabel, RESULT_REASON_LABEL } from '../play/labels';
 import { getTheme, loadThemeId } from '../play/themes';
 import { AnalysisMoveList } from './AnalysisMoveList';
+import { BatchExplanationsPanel } from './BatchExplanationsPanel';
 import { CoachPanel } from './CoachPanel';
+import { ReportPanel } from './ReportPanel';
 import { EvalGraph } from './EvalGraph';
 import {
   CLASS_BADGE,
@@ -52,6 +55,15 @@ export function AnalysisPage() {
   const [cancelling, setCancelling] = useState(false);
   const [selectedPly, setSelectedPly] = useState(0);
   const theme = useMemo(() => getTheme(loadThemeId()), []);
+  const navRef = useRef<{ prev: () => void; next: () => void }>({
+    prev: () => undefined,
+    next: () => undefined,
+  });
+
+  usePlyKeys(
+    () => navRef.current.prev(),
+    () => navRef.current.next(),
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -210,6 +222,15 @@ export function AnalysisPage() {
     setSelectedPly(Math.max(0, Math.min(totalPlies, ply)));
   };
 
+  navRef.current = {
+    prev: () => {
+      if (selectedPly > 0) goTo(selectedPly - 1);
+    },
+    next: () => {
+      if (selectedPly < totalPlies) goTo(selectedPly + 1);
+    },
+  };
+
   return (
     <div className="animate-rise">
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
@@ -312,7 +333,7 @@ export function AnalysisPage() {
                 />
                 <p className="mt-1 text-[11px] text-sage-500">
                   Altura = expectativa de vitória das brancas. Pontos vermelhos = momentos críticos.
-                  Clique no gráfico para navegar.
+                  Clique no gráfico para navegar. Setas ← → do teclado também funcionam.
                 </p>
               </div>
             ) : (
@@ -320,6 +341,10 @@ export function AnalysisPage() {
                 O gráfico aparece depois que o Stockfish analisar a partida.
               </p>
             )}
+            <p className="mt-2 text-[11px] text-sage-500">
+              Botão direito do mouse no tabuleiro: segure e arraste entre duas casas para desenhar
+              uma seta. Arraste de novo para apagar.
+            </p>
           </div>
         </div>
 
@@ -505,6 +530,10 @@ export function AnalysisPage() {
               />
             </div>
           </div>
+
+          {report && analysis?.id && <ReportPanel analysisId={analysis.id} />}
+
+          {report && analysis?.id && <BatchExplanationsPanel analysisId={analysis.id} />}
 
           <CoachPanel analysisId={report ? analysis?.id ?? null : null} move={currentMove} coachStatus={coachStatus} />
         </aside>

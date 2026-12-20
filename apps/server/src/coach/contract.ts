@@ -179,6 +179,16 @@ export function parseCoachExplanation(
 const SAN_TOKEN =
   /(?<![A-Za-z0-9])(?:o-o(?:-o)?[+#]?|[kqrbn][a-h]?[1-8]?x?[a-h][1-8](?:=[qrbn])?[+#]?|[a-h](?:x[a-h])?[1-8](?:=[qrbn])?[+#]?)(?![A-Za-z0-9])/gi;
 
+/** Lista todos os tokens SAN citados em um texto (para validações adicionais). */
+export function extractSanTokens(text: string): string[] {
+  return [...text.matchAll(SAN_TOKEN)].map((match) => match[0]);
+}
+
+/** Remove notação SAN antes de checar números que não vieram dos fatos. */
+export function removeSanTokens(text: string): string {
+  return text.replace(SAN_TOKEN, ' ');
+}
+
 /** Todo lance citado no texto precisa existir entre os lances verificados nos FATOS. */
 export function assertCitedLancesKnown(
   explanation: CoachExplanation,

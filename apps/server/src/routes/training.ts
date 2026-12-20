@@ -11,6 +11,13 @@ import {
   type PuzzleSource,
 } from '../services/training.js';
 import { TRAINING_CATEGORIES, type TrainingCategory } from '../training/puzzles.js';
+import {
+  getOpeningRepertoire,
+  setOpeningRepertoire,
+  startOpeningQuiz,
+  submitOpeningQuizMove,
+  type OpeningColor,
+} from '../services/openings.js';
 
 const ID_PARAMS = {
   type: 'object',
@@ -108,4 +115,74 @@ export function registerTrainingRoutes(app: FastifyInstance, db: Db): void {
   );
 
   app.get('/api/training/library', async () => getTrainingLibrary());
+
+  const COLORS = ['w', 'b'] as const;
+
+  app.get('/api/training/openings/repertoire', async () => getOpeningRepertoire(db));
+
+  app.put<{ Params: { id: string }; Body: { color: OpeningColor; selected: boolean } }>(
+    '/api/training/openings/:id/repertoire',
+    {
+      schema: {
+        params: ID_PARAMS,
+        body: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['color', 'selected'],
+          properties: {
+            color: { type: 'string', enum: [...COLORS] },
+            selected: { type: 'boolean' },
+          },
+        },
+      },
+    },
+    async (request) =>
+      setOpeningRepertoire(db, request.params.id, request.body.color, request.body.selected),
+  );
+
+  app.get<{ Params: { id: string }; Querystring: { color: OpeningColor } }>(
+    '/api/training/openings/:id/quiz',
+    {
+      schema: {
+        params: ID_PARAMS,
+        querystring: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['color'],
+          properties: { color: { type: 'string', enum: [...COLORS] } },
+        },
+      },
+    },
+    async (request) => startOpeningQuiz(request.params.id, request.query.color),
+  );
+
+  app.post<{
+    Params: { id: string };
+    Body: { color: OpeningColor; ply: number; san: string };
+  }>(
+    '/api/training/openings/:id/quiz/move',
+    {
+      schema: {
+        params: ID_PARAMS,
+        body: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['color', 'ply', 'san'],
+          properties: {
+            color: { type: 'string', enum: [...COLORS] },
+            ply: { type: 'integer', minimum: 0, maximum: 100 },
+            san: { type: 'string', minLength: 2, maxLength: 10 },
+          },
+        },
+      },
+    },
+    async (request) =>
+      submitOpeningQuizMove(
+        db,
+        request.params.id,
+        request.body.color,
+        request.body.ply,
+        request.body.san,
+      ),
+  );
 }

@@ -32,10 +32,17 @@ maiores e melhores em português/JSON (ex.: `qwen2.5:7b`) podem ser instalados c
 | `GET /api/coach/chat/conversations/:id` | Conversa com todas as mensagens em ordem |
 | `DELETE /api/coach/chat/conversations/:id` | Apaga conversa e mensagens (204) |
 | `POST /api/coach/chat/conversations/:id/messages` `{content}` | Envia mensagem (1–2000 caracteres), grava a resposta do Ollama e devolve a conversa atualizada |
+| `POST /api/coach/chat/conversations/:id/messages/stream` `{content}` | Mesma validação, mas devolve NDJSON em streaming (`delta`/`done`/`error`) e persiste a resposta ao final |
+| `POST /api/analyses/:id/explanations/batch` `{plies?, force?}` | Inicia job assíncrono em lote (202) e devolve `BatchExplanationJob`; sem `plies` cobre todos os lances |
+| `GET /api/analyses/:id/explanations/batch` | `{job}` com o último job em lote da análise na memória do servidor, ou `{job:null}` (200) |
+| `GET /api/coach/explanations/batch/:id` | Snapshot do job em lote pelo id (404 se não existir) |
+| `POST /api/coach/explanations/batch/:id/cancel` | Cancela o job em andamento (marca o lance atual como falha e devolve o snapshot) |
 
 Validações: `ply` inteiro ≥ 1 dentro do total de lances; corpo sem campos extras; análise
-inexistente → 404; análise ainda não concluída → 409; Ollama fora/modelo ausente → 503;
-resposta inválida ou erro do modelo → 502; timeout → 504; cancelamento do cliente → 408.
+inexistente → 404; análise ainda não concluída → 409; corpo com `plies` vazio/fora do intervalo
+ou campos extras → 400; segundo lote simultâneo na mesma análise → 409; Ollama fora/modelo
+ausente → 503; resposta inválida ou erro do modelo → 502; timeout → 504; cancelamento do
+cliente → 408.
 
 ## 3. Pacote de fatos e prompt
 
@@ -115,8 +122,8 @@ system prompt (o pacote de fatos continua puro JSON). Respostas inválidas nunca
 - A meta do manual de medir alucinações em 100 posições avaliadas manualmente ainda não foi
   executada; o que está garantido por teste é a rejeição de JSON inválido, classificação divergente
   e lances fora dos fatos.
-- O chat livre existe (seção 8), mas **sem streaming** e **sem geração em lote** das explicações de
-  todos os lances; a explicação é gerada sob demanda por lance e cacheada.
+- O chat livre existe (seção 8) com streaming NDJSON e cancelamento; a geração em lote (seção 9)
+  é sequencial, com um único job ativo por análise e estado apenas na memória do servidor.
 - O cache é por `(análise, ply, modelo)` — refazer a análise com outros parâmetros gera nova
   explicação, mesmo que a posição seja a mesma.
 - A validação de lances citados cobre notação SAN; descrições em linguagem natural (ex.: “ameaça
@@ -147,13 +154,62 @@ com o modelo local sobre uma partida sua.
   **removida** e a conversa não fica com mensagem pendente. O título “Nova conversa” vira o início
   (60 caracteres) da primeira mensagem enviada com sucesso.
 - **UI**: lista de conversas com exclusão, criação com seletor opcional de partida (últimas 20),
-  balões de mensagem, aviso “Treinador pensando… (Ollama local pode levar até ~1 min)”, campo
-  restaurado em caso de erro.
-- **Testes** (`test/chat.test.ts`, Ollama simulado): 6 testes — CRUD/validações, contexto com
+  balões de mensagem; enquanto o Ollama gera, os deltas aparecem no balão em streaming com cursor e
+  botão **Parar** (aborta a requisição e devolve o texto ao campo). Campo restaurado em caso de erro.
+- **Streaming (NDJSON)**: `POST /api/coach/chat/conversations/:id/messages/stream` usa o mesmo
+  schema e as mesmas validações antes de abrir o stream (400/404/503 são respostas HTTP normais) e
+  chama `streamChatWithOllama` (`stream: true` no Ollama). Eventos: `{type:'delta',content}`,
+  `{type:'done',conversation}` e `{type:'error',error}`. O cliente (`api.sendChatMessageStream` /
+  `streamChatMessage`) lê os eventos incrementalmente; o servidor persiste a resposta completa ao
+  final e associa um `AbortController` ao fechamento da conexão (cancelar → 408/erro no stream).
+  Falha no meio do stream emite `error` e remove a mensagem pendente, mantendo o título anterior.
+  O endpoint antigo sem streaming continua disponível.
+- **Testes** (`test/chat.test.ts`, Ollama simulado): 9 testes — CRUD/validações, contexto com
   partida + análise real, contexto sem partida, mensagens inválidas sem chamar o modelo, falha
-  500/offline sem mensagem pendente, exclusão.
+  500/offline sem mensagem pendente, exclusão, streaming com deltas + `done` persistido, falha no
+  meio do stream com rollback e validação 400 (vazia/>2000) sem chamar o Ollama.
 - **Smoke real** (2026-12-19): conversa criada na UI com a partida real analisada (0-1, nível 800),
   pergunta "Em uma frase, qual foi meu pior lance nesta partida?" respondida por `gemma3:4b` em
   ~25 s: "O seu pior lance foi o 19. d4, que resultou em uma perda de 553 pontos de
   centipavimento." O relatório real do Stockfish confirma `19. d4` como `blunder` de 553 cp.
   Validação só do trecho numérico; a conversa de teste foi apagada do banco.
+
+## 9. Geração em lote das explicações (2026-12-20)
+
+- **Serviço** (`services/coach.ts`): `startBatchExplanations`, `getLatestBatchJob`, `getBatchJob` e
+  `cancelBatchJob`, com jobs mantidos em um `Map` na memória do processo (sem tabela nova). Cada
+  job tem `{id, analysisId, status: running|done|cancelled|failed, total, processed, generated,
+  cached, failed, currentPly, startedAt, finishedAt, error, items[]}`; cada item registra
+  `{ply, san, classification, status: pending|generated|cached|failed, error}`.
+- **Ordem de prioridade**: `decisive-blunder`, `blunder`, `mistake`, `inaccuracy`, `acceptable`,
+  `very-good`, `good`, `excellent`, `best` (empate desfeito por `ply` crescente). O manual cita
+  “brilhantes”, mas não existe classe `brilliant` no classificador atual (9 classes reais).
+- **Processamento**: `POST .../explanations/batch` valida a análise e `plies` (opcional, 1..total),
+  recusa outro job `running` na mesma análise (409), cria o job e retorna 202; o loop roda em
+  background chamando o mesmo `explainMove` (mesmo contrato, schema, retry e cache por
+  `(análise, ply, modelo)`) com `AbortSignal`. `cached` conta explicações já existentes;
+  `generated`, as novas. Falha em um lance marca o item como `failed`, para o job com
+  `status:'failed'` e preserva o cache já gerado. `force:true` regenera tudo.
+- **Cancelamento**: `cancelBatchJob` marca o lance atual (se pendente) como `failed`,
+  contabiliza `processed`/`failed`, muda o status para `cancelled`, aborta a chamada HTTP e
+  devolve o snapshot; o loop não continua nos itens seguintes. O cache já gerado permanece.
+  Histórico: mantém até 20 jobs na memória (remove os finalizados mais antigos).
+- **API auxiliar**: `GET /api/analyses/:id/explanations/batch` devolve `{job}` (200 com
+  `{job:null}` quando não há job) para retomar o polling após recarregar a página; o 404 de “não há
+  lote” foi evitado para não gerar erro esperado no console do navegador.
+- **UI** (`BatchExplanationsPanel.tsx` na tela de análise, entre relatório e painel do treinador):
+  carrega o último job, faz polling de 1 s enquanto `running`, exibe barra acessível
+  (`role="progressbar"`, `aria-valuemin=0`, `aria-valuemax=total`, `aria-valuenow=processed`),
+  contagens de geradas/em cache/falhas, lance atual com classe e botões **Gerar explicações em
+  lote**, **Cancelar geração em lote**, **Continuar de onde parou** (após falha/cancelamento, sem
+  `force`, reaproveitando o cache) e **Gerar de novo (refazer)** (`force:true` após `done`).
+- **Testes** (`test/coach-batch.test.ts`, Ollama simulado): 4 testes — validações e `{job:null}`;
+  lote completo de 7 lances com ordenação por prioridade, cache persistido, segundo lote 100% em
+  cache sem chamar o modelo e `force` regenerando; conflito 409 + cancelamento com item atual
+  falho e 6 pendentes; falha HTTP 500 para no primeiro lance, preserva cache e retomada usa cache.
+- **Limitações**: jobs em memória não sobrevivem a reiniciar o servidor (o cache em SQLite
+  permanece e “Continuar de onde parou” refaz só o que falta); processamento sequencial (um lance
+  por vez, ~106 s por lance com `gemma3:4b` em execução real); falha em um lance interrompe o job
+  (não há retry automático do lote); a UI gera sempre todos os lances (os `plies` opcionais existem
+  só na API); durante o lote o Ollama local fica ocupado e o botão de explicação individual pode
+  ficar mais lento.

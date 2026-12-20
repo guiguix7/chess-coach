@@ -180,9 +180,113 @@ export async function chatWithOllama(options: ChatOptions): Promise<ChatResult> 
   if (options.signal) signals.push(options.signal);
   const combined = AbortSignal.any(signals);
 
+  const payload = chatPayload(options, false);
+
+  const startedAt = Date.now();
+  let response: Response;
+  try {
+    response = await fetch(`${ollamaUrl()}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: combined,
+    });
+  } catch (error) {
+    throw mapChatNetworkError(error, options.signal, timeoutMs);
+  }
+
+  if (!response.ok) throw await responseError(response, options.model);
+
+  const body = (await response.json()) as ChatResponse;
+  const content = body.message?.content;
+  if (typeof content !== 'string' || content.trim().length === 0) {
+    throw new AppError(502, 'O Ollama retornou uma resposta vazia.');
+  }
+  return { content: content.trim(), model: options.model, durationMs: Date.now() - startedAt };
+}
+
+export interface StreamChatOptions extends ChatOptions {
+  onDelta: (content: string) => void;
+}
+
+interface StreamChunk extends ChatResponse {
+  done?: boolean;
+}
+
+/** Igual a chatWithOllama, mas com stream:true e callback por token (NDJSON do Ollama). */
+export async function streamChatWithOllama(options: StreamChatOptions): Promise<ChatResult> {
+  const timeoutMs = ollamaTimeoutMs();
+  const signals: AbortSignal[] = [AbortSignal.timeout(timeoutMs)];
+  if (options.signal) signals.push(options.signal);
+  const combined = AbortSignal.any(signals);
+  const payload = chatPayload(options, true);
+
+  const startedAt = Date.now();
+  let response: Response;
+  try {
+    response = await fetch(`${ollamaUrl()}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: combined,
+    });
+  } catch (error) {
+    throw mapChatNetworkError(error, options.signal, timeoutMs);
+  }
+  if (!response.ok) throw await responseError(response, options.model);
+
+  const reader = response.body?.getReader();
+  if (!reader) throw new AppError(502, 'O Ollama não retornou corpo para o streaming.');
+  const decoder = new TextDecoder();
+  let content = '';
+  let buffer = '';
+
+  const handleLine = (rawLine: string) => {
+    const line = rawLine.trim();
+    if (!line) return;
+    let chunk: StreamChunk;
+    try {
+      chunk = JSON.parse(line) as StreamChunk;
+    } catch {
+      throw new AppError(502, 'O Ollama retornou um streaming inválido.');
+    }
+    if (chunk.error) throw new AppError(502, `O Ollama respondeu com erro: ${chunk.error.slice(0, 200)}.`);
+    const delta = chunk.message?.content;
+    if (typeof delta === 'string' && delta.length > 0) {
+      content += delta;
+      options.onDelta(delta);
+    }
+  };
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let newline = buffer.indexOf('\n');
+      while (newline >= 0) {
+        handleLine(buffer.slice(0, newline));
+        buffer = buffer.slice(newline + 1);
+        newline = buffer.indexOf('\n');
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) handleLine(buffer);
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    throw mapChatNetworkError(error, options.signal, timeoutMs);
+  }
+
+  if (content.trim().length === 0) {
+    throw new AppError(502, 'O Ollama retornou uma resposta vazia.');
+  }
+  return { content: content.trim(), model: options.model, durationMs: Date.now() - startedAt };
+}
+
+function chatPayload(options: ChatOptions, stream: boolean): Record<string, unknown> {
   const payload: Record<string, unknown> = {
     model: options.model,
-    stream: false,
+    stream,
     think: false,
     keep_alive: process.env.OLLAMA_KEEP_ALIVE ?? '10m',
     messages: [
@@ -198,48 +302,33 @@ export async function chatWithOllama(options: ChatOptions): Promise<ChatResult> 
     },
   };
   if (options.schema) payload.format = options.schema;
+  return payload;
+}
 
-  const startedAt = Date.now();
-  let response: Response;
+function mapChatNetworkError(error: unknown, signal: AbortSignal | undefined, timeoutMs: number): AppError {
+  if (signal?.aborted) return new AppError(408, 'Solicitação cancelada.');
+  const name = error instanceof Error ? error.name : '';
+  if (name === 'TimeoutError' || name === 'AbortError') {
+    return new AppError(504, `O Ollama demorou mais de ${Math.round(timeoutMs / 1000)}s para responder.`);
+  }
+  return new AppError(
+    503,
+    `Não foi possível conectar ao Ollama em ${ollamaUrl()}. Verifique se o serviço está em execução (ollama serve).`,
+  );
+}
+
+async function responseError(response: Response, model: string): Promise<AppError> {
+  let detail = '';
   try {
-    response = await fetch(`${ollamaUrl()}/api/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      signal: combined,
-    });
-  } catch (error) {
-    if (options.signal?.aborted) throw new AppError(408, 'Solicitação cancelada.');
-    const name = error instanceof Error ? error.name : '';
-    if (name === 'TimeoutError' || name === 'AbortError') {
-      throw new AppError(504, `O Ollama demorou mais de ${Math.round(timeoutMs / 1000)}s para responder.`);
-    }
-    throw new AppError(
-      503,
-      `Não foi possível conectar ao Ollama em ${ollamaUrl()}. Verifique se o serviço está em execução (ollama serve).`,
-    );
+    const body = (await response.json()) as { error?: string };
+    if (typeof body.error === 'string') detail = `: ${body.error.slice(0, 200)}`;
+  } catch {
+    // corpo não-JSON
   }
-
-  if (!response.ok) {
-    let detail = '';
-    try {
-      const body = (await response.json()) as { error?: string };
-      if (typeof body.error === 'string') detail = `: ${body.error.slice(0, 200)}`;
-    } catch {
-      // corpo não-JSON
-    }
-    if (response.status === 404) {
-      throw new AppError(503, `O modelo ${options.model} não foi encontrado no Ollama.`);
-    }
-    throw new AppError(502, `O Ollama respondeu com erro (HTTP ${response.status})${detail}.`);
+  if (response.status === 404) {
+    return new AppError(503, `O modelo ${model} não foi encontrado no Ollama.`);
   }
-
-  const body = (await response.json()) as ChatResponse;
-  const content = body.message?.content;
-  if (typeof content !== 'string' || content.trim().length === 0) {
-    throw new AppError(502, 'O Ollama retornou uma resposta vazia.');
-  }
-  return { content: content.trim(), model: options.model, durationMs: Date.now() - startedAt };
+  return new AppError(502, `O Ollama respondeu com erro (HTTP ${response.status})${detail}.`);
 }
 
 /** Extrai JSON de uma resposta do modelo, tolerando cercas de código. */

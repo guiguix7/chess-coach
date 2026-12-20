@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Chess, type Square } from 'chess.js';
-import { Chessboard, type PieceDropHandlerArgs, type SquareHandlerArgs } from 'react-chessboard';
+import {
+  Chessboard,
+  type Arrow,
+  type PieceDropHandlerArgs,
+  type SquareHandlerArgs,
+} from 'react-chessboard';
 import type { PlayerColor } from '../../lib/api';
 import { PromotionDialog, type PromotionPiece } from './PromotionDialog';
 import type { BoardTheme } from './themes';
@@ -37,6 +42,7 @@ export function Board({
 }: BoardProps) {
   const [selected, setSelected] = useState<string | null>(null);
   const [promotion, setPromotion] = useState<PendingPromotion | null>(null);
+  const [arrows, setArrows] = useState<Arrow[]>([]);
 
   const chess = useMemo(() => {
     try {
@@ -48,6 +54,7 @@ export function Board({
 
   useEffect(() => {
     setSelected(null);
+    setArrows([]);
   }, [fen]);
 
   useEffect(() => {
@@ -165,7 +172,10 @@ export function Board({
   };
 
   return (
-    <div className="relative w-full select-none">
+    <div
+      className="relative w-full select-none"
+      title="Botão direito: segure e arraste para desenhar setas no tabuleiro"
+    >
       <Chessboard
         options={{
           id: 'chesscoach-board',
@@ -186,7 +196,10 @@ export function Board({
           showAnimations: true,
           allowDragging: interactive,
           allowDragOffBoard: false,
-          allowDrawingArrows: false,
+          allowDrawingArrows: true,
+          arrows,
+          onArrowsChange: ({ arrows: next }) => setArrows(next),
+          clearArrowsOnPositionChange: true,
           canDragPiece: ({ piece }) =>
             interactive &&
             !promotion &&

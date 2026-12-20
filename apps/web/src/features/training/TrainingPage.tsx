@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
   api,
+  type AdaptiveTraining,
   type TrainingCategory,
   type TrainingLibrary,
   type TrainingOverview,
@@ -9,6 +10,7 @@ import {
 } from '../../lib/api';
 import { LessonsTab } from './LessonsTab';
 import { OpeningsTab } from './OpeningsTab';
+import { OpeningTrainer } from './OpeningTrainer';
 import { PuzzleTrainer } from './PuzzleTrainer';
 
 type Tab = 'praticar' | 'aberturas' | 'fundamentos';
@@ -24,12 +26,15 @@ function percent(value: number | null): string {
 
 export function TrainingPage() {
   const [tab, setTab] = useState<Tab>('praticar');
+  const [openingMode, setOpeningMode] = useState<'estudar' | 'treinar'>('estudar');
   const [overview, setOverview] = useState<TrainingOverview | null>(null);
   const [library, setLibrary] = useState<TrainingLibrary | null>(null);
   const [queue, setQueue] = useState<TrainingPuzzle[] | null>(null);
   const [index, setIndex] = useState(0);
   const [dueOnly, setDueOnly] = useState(true);
   const [category, setCategory] = useState<TrainingCategory | ''>('');
+  const [adaptive, setAdaptive] = useState<AdaptiveTraining | null>(null);
+  const [adaptiveMode, setAdaptiveMode] = useState(false);
   const [loading, setLoading] = useState(true);
   const [queueLoading, setQueueLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,13 +53,15 @@ export function TrainingPage() {
     (async () => {
       setLoading(true);
       try {
-        const [overviewData, libraryData] = await Promise.all([
+        const [overviewData, libraryData, adaptiveData] = await Promise.all([
           api.trainingOverview(),
           api.trainingLibrary(),
+          api.adaptiveTraining().catch(() => null),
         ]);
         if (!alive) return;
         setOverview(overviewData);
         setLibrary(libraryData);
+        setAdaptive(adaptiveData);
       } catch (caught) {
         if (alive) setError(messageOf(caught));
       } finally {
@@ -71,6 +78,14 @@ export function TrainingPage() {
     (async () => {
       setQueueLoading(true);
       try {
+        if (adaptiveMode) {
+          const recommendation = await api.adaptiveTraining();
+          if (!alive) return;
+          setAdaptive(recommendation);
+          setQueue(recommendation.puzzles);
+          setIndex(0);
+          return;
+        }
         const list = await api.trainingPuzzles({
           due: dueOnly || undefined,
           category: category || undefined,
@@ -88,9 +103,18 @@ export function TrainingPage() {
     return () => {
       alive = false;
     };
-  }, [dueOnly, category, reloadTick]);
+  }, [dueOnly, category, reloadTick, adaptiveMode]);
 
   const current = queue && queue.length > 0 ? queue[Math.min(index, queue.length - 1)] ?? null : null;
+
+  const chooseManualFilter = () => {
+    setAdaptiveMode(false);
+  };
+
+  const startAdaptive = () => {
+    if (adaptiveMode) setReloadTick((value) => value + 1);
+    else setAdaptiveMode(true);
+  };
 
   const handleNext = () => {
     if (queue && index + 1 < queue.length) {
@@ -188,14 +212,26 @@ export function TrainingPage() {
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrar por categoria">
-              <FilterChip active={category === ''} onClick={() => setCategory('')}>
+              <FilterChip active={adaptiveMode} onClick={startAdaptive}>
+                Adaptativo
+              </FilterChip>
+              <FilterChip
+                active={!adaptiveMode && category === ''}
+                onClick={() => {
+                  chooseManualFilter();
+                  setCategory('');
+                }}
+              >
                 Todas
               </FilterChip>
               {overview.categories.map((item) => (
                 <FilterChip
                   key={item.category}
-                  active={category === item.category}
-                  onClick={() => setCategory(item.category)}
+                  active={!adaptiveMode && category === item.category}
+                  onClick={() => {
+                    chooseManualFilter();
+                    setCategory(item.category);
+                  }}
                 >
                   {item.label} <span className="ml-1 text-[10px] opacity-75">{item.due}</span>
                 </FilterChip>
@@ -205,12 +241,39 @@ export function TrainingPage() {
               <input
                 type="checkbox"
                 checked={dueOnly}
-                onChange={(event) => setDueOnly(event.target.checked)}
+                onChange={(event) => {
+                  chooseManualFilter();
+                  setDueOnly(event.target.checked);
+                }}
                 className="accent-amber-500"
               />
               Só pendentes
             </label>
           </div>
+
+          {adaptive && (
+            <div className="card border-amber-500/30 p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="eyebrow">Treino adaptativo</p>
+                  <p className="mt-1 text-sm leading-relaxed text-sand-100">{adaptive.reason}</p>
+                  {adaptive.evidence.weakestSkills.length > 0 && (
+                    <p className="mt-1 text-[11px] text-sage-400">
+                      Evidências: {adaptive.evidence.weakestSkills.map((skill) => `${skill.label} ${percent(skill.value)} (${skill.observations} obs.)`).join(' · ')}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary shrink-0"
+                  onClick={startAdaptive}
+                  disabled={queueLoading}
+                >
+                  {adaptiveMode ? 'Recarregar recomendados' : 'Praticar recomendados'}
+                </button>
+              </div>
+            </div>
+          )}
 
           {queueLoading && queue === null && (
             <div className="card p-8 text-center">
@@ -280,7 +343,33 @@ export function TrainingPage() {
         </div>
       )}
 
-      {tab === 'aberturas' && library && <OpeningsTab openings={library.openings} />}
+      {tab === 'aberturas' && library && (
+        <div className="space-y-5">
+          <div
+            className="flex flex-wrap items-center gap-2"
+            role="group"
+            aria-label="Modo de aberturas"
+          >
+            <FilterChip
+              active={openingMode === 'estudar'}
+              onClick={() => setOpeningMode('estudar')}
+            >
+              Estudar
+            </FilterChip>
+            <FilterChip
+              active={openingMode === 'treinar'}
+              onClick={() => setOpeningMode('treinar')}
+            >
+              Praticar repertório
+            </FilterChip>
+          </div>
+          {openingMode === 'estudar' ? (
+            <OpeningsTab openings={library.openings} />
+          ) : (
+            <OpeningTrainer openings={library.openings} />
+          )}
+        </div>
+      )}
       {tab === 'fundamentos' && library && <LessonsTab lessons={library.lessons} />}
     </div>
   );

@@ -4,11 +4,12 @@ Plataforma local de xadrez para **jogar, aprender e evoluir**: tabuleiro complet
 Stockfish, análise de partidas com classificação de lances, treinador pedagógico com Ollama local
 e treino com exercícios gerados dos seus próprios erros.
 
-> Estado atual: **Fases 0 a 4 concluídas** (fundação, análise Stockfish, coach Ollama + chat,
-> treinamento) e **Fase 5 iniciada** (painel de estatísticas com dados reais). O restante da
-> evolução (rating próprio, radar de habilidades, plano semanal, relatório pós-partida,
-> conquistas), perfil/configurações (Fase 6) e auditoria final (Fase 7) estão em `TASKS.md`; nada
-> é apresentado como concluído sem teste. Veja “Limitações conhecidas”."
+> Estado atual: **Fases 0 a 5 concluídas** (fundação, análise Stockfish, coach Ollama + chat,
+> treinamento e estatísticas/evolução com rating interno, radar, relatório pós-partida, plano
+> semanal, conquistas e treino adaptativo). A Fase 6 (relógio e tempo por lance,
+> perfil/configurações, posição personalizada, modos de jogo e perfis de adversário) e a Fase 7
+> (E2E, auditoria final) estão em `TASKS.md`; nada é apresentado como concluído sem teste. Veja
+> “Limitações conhecidas”."
 
 ## O que já funciona
 
@@ -26,20 +27,32 @@ e treino com exercícios gerados dos seus próprios erros.
   gráfico de expectativa de vitória clicável, momentos críticos, histórico e importação de PGN.
 - **Treinador (Ollama local)**: explicação pedagógica estruturada por lance (JSON validado,
   todo lance citado conferido contra os fatos do Stockfish), cache por análise/lance/modelo,
-  retry com correção, cancelamento e fallback quando o Ollama está fora do ar.
+  retry com correção, cancelamento e fallback quando o Ollama está fora do ar. Geração **em lote**
+  na tela de análise com barra de progresso, prioridade para erros e imprecisões, cancelamento,
+  repetição aproveitando o cache e botão para refazer forçado.
 - **Chat com o treinador** (`/coach`): conversas salvas, com partida opcional anexada; o modelo
   recebe os lances e a última análise do Stockfish da partida (precisão, erros, momentos
-  críticos) e responde em texto livre, sem inventar lances. Sem Ollama, avisa e não deixa
+  críticos) e responde em texto livre, sem inventar lances. A resposta aparece em streaming NDJSON
+  com botão **Parar** (cancela e devolve o texto ao campo). Sem Ollama, avisa e não deixa
   mensagem pendente.
 - **Treinar**: exercícios gerados dos erros das suas análises (com alternativas do MultiPV até
-  15 cp do melhor), banco curado verificado (11 exercícios: mates em 1 e 2, garfo, cravada,
-  espeto, ataque descoberto, desvio, sacrifício, finais), soluções alternativas aceitas quando
-  verificadas, repetição espaçada 1/3/7/14/30 dias, biblioteca de 8 aberturas e 12 lições de
-  estratégia/finais com tabuleiro navegável.
-- **Estatísticas** (`/stats`): partidas totais e por cor/nível, resultados, precisão e erros do
-  jogador (última análise de cada partida), fases, treino (acertos, tempo, dias ativos, sequência,
-  por tema), atividade das últimas 8 semanas e linha do tempo. Sem dados suficientes, campos
-  ficam vazios em vez de estimados (ver `docs/STATS.md`).
+  15 cp do melhor), banco curado verificado (17 exercícios: mates em 1 e 2, garfo, cravada,
+  espeto, ataque descoberto, desvio, sacrifício, atração, sobrecarga, eliminação da defesa, tática
+  defensiva com empate por afogamento, rede de mate, xeque descoberto e finais), soluções
+  alternativas aceitas quando verificadas, repetição espaçada 1/3/7/14/30 dias, biblioteca de 8
+  aberturas e 12 lições de estratégia/finais com tabuleiro navegável, treino de aberturas
+  ("qual é o próximo lance?") com repertório pessoal por lado (brancas/pretas), tentativas e
+  acertos persistidos localmente.
+- **Estatísticas e evolução** (`/stats`): resumo legado (partidas por cor/nível, resultados,
+  análise, treino, atividade e linha do tempo) e painel com filtro de período (7/30/90 dias,
+  6 meses, 1 ano, todo o histórico ou personalizado): rating interno de jogos e rating de treino
+  separados (Glicko-2, não oficial, com RD/intervalo/confiança), radar de 9 habilidades com
+  janela anterior, diagnóstico de estilo observado, gráficos SVG de rating, precisão, erros por
+  fase, vitórias/empates/derrotas e treino por semana/categoria, plano de estudo semanal
+  persistido, conquistas e metas semanais saudáveis. A análise ganha **relatório pós-partida**
+  persistido (fatos Stockfish + narrativa Ollama opcional validada, com fallback determinístico)
+  e o treino tem **recomendação adaptativa**. Sem dados suficientes, campos ficam vazios em vez
+  de estimados (ver `docs/STATS.md`).
 
 ## Arquitetura
 
@@ -55,9 +68,13 @@ Fluxo de um lance: UI valida localmente → `POST /api/games/:id/moves` → serv
 replay completo (chess.js) → persiste. Análise: `POST /api/games/:id/analysis` → Stockfish UCI
 (MultiPV, profundidade/tempo) → classificação e relatório → erros do jogador viram exercícios.
 Coach: `POST /api/analyses/:id/explain` → pacote de fatos JSON → Ollama `/api/chat` com schema →
-validação de contrato e de SAN → cache. Chat: `POST /api/coach/chat/conversations/:id/messages` →
-contexto da partida/análise + histórico → Ollama `/api/chat` sem schema → mensagem salva.
-Estatísticas: `GET /api/stats/overview` agrega jogos, análises e treino.
+validação de contrato e de SAN → cache. Chat: `POST /api/coach/chat/conversations/:id/messages` (ou
+`/messages/stream` em NDJSON) → contexto da partida/análise + histórico → Ollama `/api/chat` →
+mensagem salva.
+Estatísticas: `GET /api/stats/overview` agrega jogos, análises e treino; `GET /api/stats/insights`
+calcula ratings, radar, estilo, tendências, conquistas e metas; `/api/stats/plan*` persiste o plano
+semanal; `/api/training/adaptive` recomenda exercícios; `/api/analyses/:id/report` gera e devolve o
+relatório pós-partida.
 
 Mais detalhes: `docs/ANALYSIS.md`, `docs/COACH.md`, `docs/TRAINING.md`, `docs/STATS.md`, decisões
 em `DECISIONS.md`; revisão de código em `docs/CODE-REVIEW.md`.
@@ -67,19 +84,20 @@ em `DECISIONS.md`; revisão de código em `docs/CODE-REVIEW.md`.
 ```
 apps/server/src/
   ai/ollama.ts          cliente Ollama local
+  analytics/glicko2.ts  Glicko-2 interno (rating de jogos/treino)
   analysis/metrics.ts   classificação e precisão (docs/ANALYSIS.md)
   coach/                contrato e pacote de fatos do treinador
   engine/stockfish.ts   integração UCI (níveis, análise MultiPV, fila)
-  routes/               games, engine, analysis, coach (chat incluso), training, stats
-  services/             games, analysis, coach, chat, training, stats
+  routes/               games, engine, analysis, coach (chat incluso), training, stats, reports
+  services/             games, analysis, coach, chat, training, stats, insights, reports, achievements
   training/             conteúdo curado, repetição espaçada, exercícios dos erros
-apps/server/test/       testes Vitest (regras/perft, API, engine, análise, coach, treino)
+apps/server/test/       testes Vitest (regras/perft, API, engine, análise, coach, treino, insights, relatório)
 apps/web/src/
   features/play/        tabuleiro, partida, setup, temas
-  features/analysis/    histórico, análise, gráfico, painel do treinador
+  features/analysis/    histórico, análise, gráfico, painel do treinador, relatório pós-partida
   features/training/    treino, exercícios, aberturas, fundamentos
   features/coach/       chat com o treinador
-  features/stats/       painel de estatísticas
+  features/stats/       painel de estatísticas e insights
 ```
 
 ## Requisitos
@@ -152,19 +170,25 @@ Metodologia, resultados medidos e limites estão em `docs/BOT-LEVELS.md`.
 
 ```bash
 npm run typecheck
-npm test -w @chesscoach/server     # 116 testes verdes + 3 opt-in pulados
+npm test -w @chesscoach/server     # suíte completa (contagem no PROGRESS.md; 3 opt-in pulados)
 npm run build
 ```
 
 - `test/perft.test.ts`: perft em 5 posições (inclui Kiwipete e en passant).
 - `test/games.test.ts`, `test/api.test.ts`, `test/engine.test.ts`: regras, PGN, API e UCI real.
 - `test/metrics.test.ts`, `test/analysis.test.ts`: classificação, precisão e análise completa real.
-- `test/contract.test.ts`, `test/coach.test.ts`, `test/coach.real.test.ts`: contrato, cache,
-  retry, fallback e prova real com Ollama (`OLLAMA_REAL_TEST=1`, opt-in).
-- `test/training-content.test.ts`, `test/training.test.ts`: conteúdo curado verificado no
-  Stockfish (incluindo alternativas nos novos temas) e fluxo de treino ponta a ponta.
+- `test/contract.test.ts`, `test/coach.test.ts`, `test/coach-batch.test.ts`,
+  `test/coach.real.test.ts`: contrato, cache, retry, fallback, lote (prioridade, cache, conflito
+  409, cancelamento e falha) e prova real com Ollama (`OLLAMA_REAL_TEST=1`, opt-in).
+- `test/training-content.test.ts`, `test/training.test.ts`, `test/openings.test.ts`:
+  conteúdo curado verificado no Stockfish (incluindo alternativas nos novos temas), fluxo de treino
+  ponta a ponta e repertório/quiz das 8 aberturas nos dois lados.
 - `test/chat.test.ts`, `test/stats.test.ts`: chat com Ollama simulado (contexto, histórico,
-  falhas, CRUD) e estatísticas reais sobre banco vazio/preenchido.
+  streaming NDJSON, cancelamento/falha no meio, CRUD) e estatísticas reais sobre banco
+  vazio/preenchido.
+- `test/insights.test.ts`, `test/report.test.ts`: Glicko-2, radar/estilo/tendências, plano semanal,
+  treino adaptativo, conquistas/metas, relatório determinístico e narrativa Ollama simulada
+  (sucesso, cache, `force`, rejeição de números/SAN fora dos fatos e nova tentativa).
 - `test/engine-levels.test.ts`: configuração dos níveis (Skill Level < 1320, UCI_Elo ≥ 1320)
   e calibração real opt-in (`ENGINE_CALIBRATION=1`).
 - Testes E2E de navegador e suíte de UI automatizada ainda não existem (Fase 7); o smoke das
@@ -173,21 +197,31 @@ npm run build
 ## Limitações conhecidas
 
 - Ollama: só `gemma3:4b` disponível localmente; textos ainda variam em qualidade pedagógica; o
-  chat livre existe mas não tem streaming (resposta de 25 s no smoke do chat e 65–102 s nas
-  explicações por lance nesta máquina) nem geração em lote de explicações.
+  chat livre e o lote de explicações têm streaming/progresso com cancelamento, mas cada resposta
+  ainda leva o tempo do modelo local (65–102 s nas explicações por lance nesta máquina; uma
+  execução real do lote levou ~106 s no primeiro lance). O lote é sequencial, gera todos os lances
+  da análise e seu progresso fica na memória do servidor (reiniciar perde o job; o cache em SQLite
+  permanece e evita refazer o que já terminou).
 - Elo dos bots: os números 400–2800 são rótulos de dificuldade; só 1200 > 800 e 1500 > 1200
   foram confirmados em partidas curtas. Níveis 1500–2800 não se separaram em 2 jogos de 40–60
   lances; ver `docs/BOT-LEVELS.md`.
-- Banco de táticas curado tem 11 exercícios em 8 temas táticos + finais; ainda faltam atração,
-  sobrecarga, eliminação da defesa, táticas defensivas, redes de mate e xeques descobertos, além
-  de treino de memorização de aberturas e repertório pessoal.
+- Banco de táticas curado tem 17 exercícios cobrindo 15 temas (14 táticos + finais); ainda faltam
+  puzzles externos (Lichess CC0). O quiz de aberturas cobre apenas a linha principal curada das 8
+  aberturas, sem ramificações nem avaliação Stockfish da escolha de repertório.
 - Exercícios aceitam como alternativa apenas o primeiro lance declarado ou derivado do MultiPV da
   análise (até 15 cp do melhor); outras soluções que também ganham ainda contam como erro.
 - Classificação e precisão são heurísticas próprias documentadas; não são métricas oficiais.
-- Estatísticas existem como primeira fatia (`/stats`): sem rating próprio, gráficos com filtros
-  de período, radar de habilidades, relatório pós-partida, plano semanal, conquistas ou
-  diagnóstico de estilo (restante da Fase 5). Sem relógio de partida, configurações de perfil ou
-  perfis de adversário (Fase 6).
+- Estatísticas (Fase 5) são internas e experimentais: o rating Glicko-2 **não é Elo oficial** e
+  herda a calibração parcial dos bots; com amostra pequena fica provisório (RD alto). O radar e o
+  estilo dependem de análises concluídas; `gestaoTempo` é só a proporção de lances registrados
+  entre 0,5 e 60 s e fica vazia enquanto os jogos reais não registram tempo por lance (Fase 6).
+  O relatório pós-partida é sempre salvo em versão determinística; a narrativa Ollama é opcional e
+  pode levar até ~2 × 240 s antes do fallback, e a validação de SAN/números não garante toda
+  afirmação semântica do modelo. O plano semanal só muda ao regenerar; conquistas e metas não têm
+  notificação nem histórico de desbloqueio.
+- Sem relógio de partida, tela de configurações/perfil, posição personalizada, modos de jogo
+  (coach ao vivo, partida cega), perfis de adversário ou revisão completa de acessibilidade
+  (Fase 6 pendente; a navbar já quebra em telas estreitas e foi validada em 390 px).
 - Níveis de motor abaixo de 1320 não têm Elo calibrado experimentalmente.
 - `node:sqlite` é experimental no Node; o acesso está isolado em `src/db.ts`.
 - A análise não considera repetições/50 lances no UCI (avalia só o FEN de cada posição).
@@ -197,8 +231,8 @@ npm run build
 - `docs/PHASE-0-REPORT.md` — diagnóstico do manual e plano por fases
 - `docs/ANALYSIS.md` — metodologia de classificação e precisão
 - `docs/COACH.md` — integração com o Ollama e contrato das explicações
-- `docs/TRAINING.md` — treino, repetição espaçada e biblioteca
-- `docs/STATS.md` — estatísticas da Fase 5 (fontes, fórmulas e limites)
+- `docs/TRAINING.md` — treino, repetição espaçada, biblioteca e repertório de aberturas
+- `docs/STATS.md` — estatísticas e evolução da Fase 5 (endpoints, ratings, radar, relatório, plano e limites)
 - `docs/BOT-LEVELS.md` — níveis do bot, calibração prática e limites
 - `docs/CODE-REVIEW.md` — revisão de código e defeitos corrigidos
 - `DECISIONS.md`, `PROGRESS.md`, `TASKS.md` — decisões, histórico verificado e pendências

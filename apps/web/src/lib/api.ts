@@ -233,6 +233,33 @@ export interface ExplainResult {
   generatedAt: string;
 }
 
+export type BatchExplanationItemStatus = 'pending' | 'generated' | 'cached' | 'failed';
+export type BatchExplanationJobStatus = 'running' | 'done' | 'cancelled' | 'failed';
+
+export interface BatchExplanationItem {
+  ply: number;
+  san: string;
+  classification: MoveClass;
+  status: BatchExplanationItemStatus;
+  error: string | null;
+}
+
+export interface BatchExplanationJob {
+  id: string;
+  analysisId: string;
+  status: BatchExplanationJobStatus;
+  total: number;
+  processed: number;
+  generated: number;
+  cached: number;
+  failed: number;
+  currentPly: number | null;
+  startedAt: string;
+  finishedAt: string | null;
+  error: string | null;
+  items: BatchExplanationItem[];
+}
+
 export interface OllamaModelInfo {
   name: string;
   sizeBytes: number;
@@ -259,6 +286,12 @@ export type TrainingCategory =
   | 'ataque-descoberto'
   | 'desvio'
   | 'sacrificio'
+  | 'atracao'
+  | 'sobrecarga'
+  | 'eliminacao-defesa'
+  | 'defensivas'
+  | 'redes-mate'
+  | 'xeques-descobertos'
   | 'final'
   | 'erro-proprio';
 export type PuzzleSource = 'own-error' | 'curated';
@@ -362,6 +395,49 @@ export interface TrainingLibrary {
   lessons: TrainingLesson[];
 }
 
+export type OpeningColor = 'w' | 'b';
+
+export interface OpeningStats {
+  attempts: number;
+  correct: number;
+  accuracy: number | null;
+}
+
+export interface OpeningRepertoireItem extends OpeningStats {
+  openingId: string;
+  name: string;
+  family: TrainingOpening['family'];
+  color: OpeningColor;
+  steps: number;
+  selected: boolean;
+}
+
+export interface OpeningRepertoireOverview {
+  items: OpeningRepertoireItem[];
+  totals: OpeningStats & { selected: number };
+}
+
+export interface OpeningQuizPrompt {
+  openingId: string;
+  name: string;
+  color: OpeningColor;
+  ply: number;
+  step: number;
+  totalSteps: number;
+  fen: string;
+  lastMoveUci: string | null;
+  prompt: string;
+}
+
+export interface OpeningQuizMoveResponse {
+  correct: boolean;
+  expected: string;
+  played: string;
+  completed: boolean;
+  next: OpeningQuizPrompt | null;
+  stats: OpeningStats;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -448,6 +524,214 @@ export interface StatsOverview {
   }[];
 }
 
+export type ConfidenceLevel = 'alta' | 'media' | 'baixa';
+export type PlanActivityStatus = 'todo' | 'done' | 'skipped';
+
+export interface RatingPoint {
+  gameId: string;
+  playedAt: string;
+  rating: number;
+  rd: number;
+  delta: number;
+  interval: { low: number; high: number };
+  resultForPlayer: 'win' | 'draw' | 'loss';
+  opponentLabel: string;
+  opponentRating: number;
+  opponentCalibrated: boolean;
+}
+
+export interface InternalRating {
+  scale: string;
+  disclaimer: string;
+  current: {
+    rating: number;
+    rd: number;
+    interval: { low: number; high: number };
+    games: number;
+    confidence: ConfidenceLevel;
+    provisional: boolean;
+  } | null;
+  history: RatingPoint[];
+}
+
+export interface TrainingRating {
+  scale: string;
+  disclaimer: string;
+  current: {
+    rating: number;
+    rd: number;
+    interval: { low: number; high: number };
+    attempts: number;
+    confidence: ConfidenceLevel;
+    provisional: boolean;
+  } | null;
+  history: { at: string; rating: number; rd: number; delta: number; correct: boolean; category: TrainingCategory; difficulty: number }[];
+}
+
+export type RadarDimension = 'tatica' | 'calculo' | 'abertura' | 'meioJogo' | 'final' | 'defesa' | 'ataque' | 'conversao' | 'gestaoTempo';
+
+export interface RadarEntry {
+  dimension: RadarDimension;
+  label: string;
+  period: { from: string; to: string };
+  value: number | null;
+  previous: number | null;
+  delta: number | null;
+  observations: number;
+  games: number;
+  confidence: ConfidenceLevel;
+  weakness: string;
+  method: string;
+}
+
+export interface StyleTrait {
+  id: string;
+  label: string;
+  value: number | null;
+  unit: 'percent' | 'accuracy';
+  observations: number;
+  confidence: ConfidenceLevel;
+  interpretation: string;
+  evidence: string;
+}
+
+export interface PeriodErrorPhase {
+  phase: 'opening' | 'middlegame' | 'endgame';
+  moves: number;
+  accuracy: number | null;
+  inaccuracy: number;
+  mistake: number;
+  blunder: number;
+  decisiveBlunder: number;
+}
+
+export interface Achievement {
+  id: string;
+  title: string;
+  description: string;
+  progress: number;
+  target: number;
+  unlocked: boolean;
+}
+
+export interface HealthyGoal {
+  id: string;
+  title: string;
+  description: string;
+  progress: number;
+  target: number;
+  done: boolean;
+}
+
+export interface StatsInsights {
+  generatedAt: string;
+  period: { from: string; to: string; days: number; label: string };
+  rating: InternalRating;
+  trainingRating: TrainingRating;
+  radar: RadarEntry[];
+  style: { disclaimer: string; traits: StyleTrait[] };
+  trends: {
+    ratingHistory: RatingPoint[];
+    accuracyByGame: { gameId: string; title: string; playedAt: string; resultForPlayer: 'win' | 'draw' | 'loss'; accuracy: number; color: PlayerColor }[];
+    errorsByPhase: PeriodErrorPhase[];
+    trainingByWeek: { weekStart: string; attempts: number; correct: number; accuracy: number; timeMs: number }[];
+    trainingByCategory: { category: TrainingCategory; label: string; attempts: number; correct: number; accuracy: number; timeMs: number }[];
+  };
+  sample: { games: number; analyzedGames: number; playerMoves: number; puzzleAttempts: number };
+  achievements: {
+    disclaimer: string;
+    unlocked: number;
+    total: number;
+    items: Achievement[];
+  };
+  healthyGoals: {
+    disclaimer: string;
+    weekStart: string;
+    weekEnd: string;
+    items: HealthyGoal[];
+  };
+}
+
+export interface PlanActivity {
+  id: string;
+  dayIndex: number;
+  dayLabel: string;
+  date: string;
+  kind: 'puzzles' | 'lesson' | 'review' | 'game';
+  title: string;
+  description: string;
+  category: TrainingCategory | null;
+  durationMin: number;
+  reason: string;
+  status: PlanActivityStatus;
+}
+
+export interface WeeklyPlan {
+  id: string;
+  weekStart: string;
+  weekEnd: string;
+  generatedAt: string;
+  basis: {
+    gamesAnalyzed: number;
+    weakestSkills: { dimension: RadarDimension; label: string; value: number | null; observations: number }[];
+    worstPhase: string | null;
+    trainingCategoryNote: string | null;
+  };
+  activities: PlanActivity[];
+}
+
+export interface AdaptiveTraining {
+  generatedAt: string;
+  category: TrainingCategory;
+  reason: string;
+  evidence: {
+    weakestSkills: { dimension: RadarDimension; label: string; value: number | null; observations: number }[];
+    categoryAccuracy: { category: TrainingCategory; label: string; attempts: number; accuracy: number }[];
+  };
+  filter: { category: TrainingCategory; due: boolean; limit: number };
+  puzzles: TrainingPuzzle[];
+}
+
+export interface ReportMoveRef {
+  ply: number;
+  moveNumber: number;
+  san: string;
+  classification: MoveClass;
+  centipawnLoss: number;
+  accuracy: number;
+  bestSan: string;
+}
+
+export interface GameReport {
+  id: string;
+  gameId: string;
+  analysisId: string;
+  generatedAt: string;
+  source: 'stockfish-deterministic' | 'stockfish+ollama';
+  aiStatus: 'generated' | 'unavailable';
+  model: string | null;
+  aiError: string | null;
+  facts: {
+    result: string | null;
+    resultForPlayer: 'win' | 'draw' | 'loss' | null;
+    playerColor: PlayerColor;
+    playerMoves: number;
+    accuracy: number;
+    averageCpLoss: number;
+    bestMoves: number;
+    mainError: ReportMoveRef | null;
+    mainStrength: ReportMoveRef | null;
+    costliestError: ReportMoveRef | null;
+    missedOpportunity: ReportMoveRef | null;
+    phaseErrors: PeriodErrorPhase[];
+    mainWeakness: string;
+    mainWeaknessPhase: 'opening' | 'middlegame' | 'endgame' | null;
+  };
+  narrative: { summary: string; diagnosis: string; pedagogy: string; actionPlan: string };
+  pedagogy: { shouldHaveThought: string; concept: string; patternRecognition: string; skillToDevelop: string };
+  actionPlan: { recommendedContent: string; suggestedExercises: string; trainingPriority: string; nextGamesGoal: string };
+}
+
 export class ApiError extends Error {
   readonly status: number;
 
@@ -496,6 +780,86 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 const json = (body: unknown): RequestInit => ({ body: JSON.stringify(body) });
 
+async function streamChatMessage(
+  id: string,
+  content: string,
+  handlers: { onDelta: (delta: string) => void; signal?: AbortSignal },
+): Promise<ChatConversationDetail> {
+  let response: Response;
+  try {
+    response = await fetch(`/api/coach/chat/conversations/${encodeURIComponent(id)}/messages/stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content }),
+      ...(handlers.signal ? { signal: handlers.signal } : {}),
+    });
+  } catch (error) {
+    if (handlers.signal?.aborted || (error instanceof Error && error.name === 'AbortError')) {
+      throw new ApiError(408, 'Solicitação cancelada.');
+    }
+    throw new ApiError(0, 'Não foi possível conectar ao servidor local. Verifique se ele está em execução.');
+  }
+  if (!response.ok) {
+    let message = `Falha na requisição (HTTP ${response.status}).`;
+    try {
+      const data: unknown = await response.json();
+      if (data && typeof data === 'object' && 'error' in data && typeof data.error === 'string') {
+        message = data.error;
+      }
+    } catch {
+      // Corpo de erro não-JSON: mantém a mensagem padrão.
+    }
+    throw new ApiError(response.status, message);
+  }
+  const reader = response.body?.getReader();
+  if (!reader) throw new ApiError(502, 'O servidor não enviou o corpo do streaming.');
+
+  const state: { detail: ChatConversationDetail | null; error: string | null } = {
+    detail: null,
+    error: null,
+  };
+  const handleLine = (line: string) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    let event: { type?: string; content?: string; error?: string; conversation?: ChatConversationDetail };
+    try {
+      event = JSON.parse(trimmed) as typeof event;
+    } catch {
+      throw new ApiError(502, 'Evento de streaming inválido do servidor.');
+    }
+    if (event.type === 'delta' && typeof event.content === 'string') handlers.onDelta(event.content);
+    else if (event.type === 'done' && event.conversation) state.detail = event.conversation;
+    else if (event.type === 'error') state.error = event.error ?? 'Erro ao gerar resposta.';
+  };
+
+  const decoder = new TextDecoder();
+  let buffer = '';
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let newline = buffer.indexOf('\n');
+      while (newline >= 0) {
+        handleLine(buffer.slice(0, newline));
+        buffer = buffer.slice(newline + 1);
+        newline = buffer.indexOf('\n');
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) handleLine(buffer);
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    if (handlers.signal?.aborted || (error instanceof Error && error.name === 'AbortError')) {
+      throw new ApiError(408, 'Solicitação cancelada.');
+    }
+    throw new ApiError(502, 'A conexão com o streaming foi interrompida.');
+  }
+  if (state.error) throw new ApiError(state.error.includes('cancelada') ? 408 : 502, state.error);
+  if (!state.detail) throw new ApiError(502, 'O streaming terminou sem a resposta completa.');
+  return state.detail;
+}
+
 export const api = {
   health: () => request<Health>('/api/health'),
   createGame: (input: { playerColor: PlayerColor; engineLevel: number }) =>
@@ -533,6 +897,33 @@ export const api = {
     request<ExplainResult>(
       `/api/analyses/${encodeURIComponent(analysisId)}/explain/${ply}`,
     ),
+  startExplanationsBatch: (
+    analysisId: string,
+    options: { force?: boolean; plies?: number[] } = {},
+  ) =>
+    request<BatchExplanationJob>(
+      `/api/analyses/${encodeURIComponent(analysisId)}/explanations/batch`,
+      {
+        method: 'POST',
+        ...json({
+          ...(options.force ? { force: true } : {}),
+          ...(options.plies ? { plies: options.plies } : {}),
+        }),
+      },
+    ),
+  getLatestExplanationsBatch: async (analysisId: string) =>
+    (
+      await request<{ job: BatchExplanationJob | null }>(
+        `/api/analyses/${encodeURIComponent(analysisId)}/explanations/batch`,
+      )
+    ).job,
+  getExplanationsBatch: (jobId: string) =>
+    request<BatchExplanationJob>(`/api/coach/explanations/batch/${encodeURIComponent(jobId)}`),
+  cancelExplanationsBatch: (jobId: string) =>
+    request<BatchExplanationJob>(
+      `/api/coach/explanations/batch/${encodeURIComponent(jobId)}/cancel`,
+      { method: 'POST', ...json({}) },
+    ),
   trainingOverview: () => request<TrainingOverview>('/api/training/overview'),
   trainingPuzzles: (
     params: { due?: boolean; category?: TrainingCategory; source?: PuzzleSource; limit?: number } = {},
@@ -556,6 +947,21 @@ export const api = {
       ...json(timeMs !== undefined ? { timeMs } : {}),
     }),
   trainingLibrary: () => request<TrainingLibrary>('/api/training/library'),
+  openingRepertoire: () => request<OpeningRepertoireOverview>('/api/training/openings/repertoire'),
+  setOpeningRepertoire: (openingId: string, color: OpeningColor, selected: boolean) =>
+    request<OpeningRepertoireOverview>(
+      `/api/training/openings/${encodeURIComponent(openingId)}/repertoire`,
+      { method: 'PUT', ...json({ color, selected }) },
+    ),
+  openingQuizStart: (openingId: string, color: OpeningColor) =>
+    request<OpeningQuizPrompt>(
+      `/api/training/openings/${encodeURIComponent(openingId)}/quiz?color=${color}`,
+    ),
+  openingQuizMove: (openingId: string, color: OpeningColor, ply: number, san: string) =>
+    request<OpeningQuizMoveResponse>(
+      `/api/training/openings/${encodeURIComponent(openingId)}/quiz/move`,
+      { method: 'POST', ...json({ color, ply, san }) },
+    ),
   chatConversations: () => request<ChatConversationSummary[]>('/api/coach/chat/conversations'),
   createChatConversation: (input: { title?: string; gameId?: string } = {}) =>
     request<ChatConversationDetail>('/api/coach/chat/conversations', {
@@ -572,5 +978,35 @@ export const api = {
       ...json({ content }),
       ...(signal ? { signal } : {}),
     }),
+  sendChatMessageStream: (
+    id: string,
+    content: string,
+    onDelta: (delta: string) => void,
+    signal?: AbortSignal,
+  ) => streamChatMessage(id, content, { onDelta, ...(signal ? { signal } : {}) }),
   statsOverview: () => request<StatsOverview>('/api/stats/overview'),
+  statsInsights: (params: { from?: string; to?: string } = {}) => {
+    const query = new URLSearchParams();
+    if (params.from) query.set('from', params.from);
+    if (params.to) query.set('to', params.to);
+    const suffix = query.toString();
+    return request<StatsInsights>(`/api/stats/insights${suffix ? `?${suffix}` : ''}`);
+  },
+  statsPlan: () => request<WeeklyPlan>('/api/stats/plan'),
+  regenerateStatsPlan: () =>
+    request<WeeklyPlan>('/api/stats/plan/regenerate', { method: 'POST', ...json({}) }),
+  updatePlanActivity: (activityId: string, status: PlanActivityStatus) =>
+    request<WeeklyPlan>(`/api/stats/plan/activities/${encodeURIComponent(activityId)}`, {
+      method: 'PATCH',
+      ...json({ status }),
+    }),
+  adaptiveTraining: () => request<AdaptiveTraining>('/api/training/adaptive'),
+  generateReport: (analysisId: string, force = false, signal?: AbortSignal) =>
+    request<GameReport>(`/api/analyses/${encodeURIComponent(analysisId)}/report`, {
+      method: 'POST',
+      ...json(force ? { force: true } : {}),
+      ...(signal ? { signal } : {}),
+    }),
+  getReport: (analysisId: string) =>
+    request<GameReport>(`/api/analyses/${encodeURIComponent(analysisId)}/report`),
 };

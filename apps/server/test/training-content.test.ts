@@ -96,9 +96,25 @@ describe('conteúdo curado de treinamento', () => {
       'ataque-descoberto',
       'desvio',
       'sacrificio',
+      'atracao',
+      'sobrecarga',
+      'eliminacao-defesa',
+      'defensivas',
+      'redes-mate',
+      'xeques-descobertos',
       'final',
     ]) {
       expect(categories.has(category as never), `tema sem exercício curado: ${category}`).toBe(true);
     }
   }, 120000);
+
+  it('exercício defensivo termina em afogamento (empate) e não em mate', () => {
+    const puzzle = CURATED_PUZZLES.find((item) => item.key === 'defensiva-estalque-dama');
+    expect(puzzle).toBeDefined();
+    const chess = new Chess(puzzle!.fen);
+    for (const san of puzzle!.solution) chess.move(san);
+    expect(chess.isStalemate()).toBe(true);
+    expect(chess.isCheckmate()).toBe(false);
+    expect(puzzle!.solution.length % 2).toBe(0);
+  });
 });

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, type StatsOverview } from '../../lib/api';
+import { InsightsPanel } from './InsightsPanel';
 
 const PHASE_LABELS: Record<'opening' | 'middlegame' | 'endgame', string> = {
   opening: 'Abertura',
@@ -103,6 +104,8 @@ export function StatsPage() {
       )}
 
       {!stats && loading && <p className="text-sm text-sage-400">Carregando estatísticas…</p>}
+
+      <InsightsPanel />
 
       {stats && (
         <>
@@ -407,10 +410,10 @@ export function StatsPage() {
           </section>
 
           <p className="text-[11px] leading-relaxed text-sage-500">
-            Limitações desta primeira versão: a precisão usa a análise concluída mais recente de cada
-            partida; a linha do tempo mostra só partidas finalizadas; ainda não há rating próprio,
-            radar de habilidades, plano semanal, relatório pós-partida nem conquistas (próximos itens
-            da Fase 5). Gerado em {when(stats.generatedAt)}.
+            Limitações: a precisão usa a análise concluída mais recente de cada partida; a linha do
+            tempo mostra só partidas finalizadas; o rating interno herda a calibração parcial dos
+            bots e não é Elo oficial; amostras pequenas aparecem com confiança baixa. Conquistas
+            ainda não foram implementadas. Gerado em {when(stats.generatedAt)}.
           </p>
         </>
       )}
